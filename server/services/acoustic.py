@@ -1,5 +1,62 @@
+import io
+import shutil
+import subprocess
 import numpy as np
 import librosa
+import soundfile as sf
+
+
+def _get_ffmpeg_exe() -> str | None:
+    try:
+        import imageio_ffmpeg
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:
+        return shutil.which("ffmpeg")
+
+
+def _load_audio_file(audio_path: str, sr: int = 16000) -> tuple[np.ndarray, int]:
+    """
+    Loads audio file into 1D float32 numpy array at target sampling rate.
+    Handles WAV, M4A, AAC, MP3, etc. via ffmpeg pipe or librosa/soundfile.
+    """
+    ffmpeg_exe = _get_ffmpeg_exe()
+    if ffmpeg_exe and audio_path.lower().endswith((".m4a", ".aac", ".mp4", ".mov", ".3gp")):
+        try:
+            cmd = [
+                ffmpeg_exe,
+                "-nostdin",
+                "-threads", "0",
+                "-i", audio_path,
+                "-f", "wav",
+                "-ar", str(sr),
+                "-ac", "1",
+                "-"
+            ]
+            proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
+            y, sample_rate = sf.read(io.BytesIO(proc.stdout), dtype="float32")
+            return y, sample_rate
+        except Exception as err:
+            print(f"[AcousticService] ffmpeg pipe failed ({err}), trying librosa.load")
+
+    try:
+        y, sample_rate = librosa.load(audio_path, sr=sr)
+        return y, sample_rate
+    except Exception:
+        if ffmpeg_exe:
+            cmd = [
+                ffmpeg_exe,
+                "-nostdin",
+                "-threads", "0",
+                "-i", audio_path,
+                "-f", "wav",
+                "-ar", str(sr),
+                "-ac", "1",
+                "-"
+            ]
+            proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
+            y, sample_rate = sf.read(io.BytesIO(proc.stdout), dtype="float32")
+            return y, sample_rate
+        raise
 
 
 class AcousticService:
@@ -17,7 +74,7 @@ class AcousticService:
         """
         try:
             # Load at 16kHz for uniform speech acoustic processing
-            y, sr = librosa.load(audio_path, sr=16000)
+            y, sr = _load_audio_file(audio_path, sr=16000)
             duration = float(librosa.get_duration(y=y, sr=sr))
 
             if duration <= 0 or len(y) == 0:

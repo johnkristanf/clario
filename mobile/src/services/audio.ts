@@ -20,6 +20,8 @@ class AudioService {
   private meteringInterval: ReturnType<typeof setInterval> | null = null;
   private recordingSubscription: { remove(): void } | null = null;
   private playerSubscription: { remove(): void } | null = null;
+  private recordingStartTime = 0;
+  private recordedDurationSec = 0;
 
   async requestPermissions(): Promise<boolean> {
     try {
@@ -36,6 +38,8 @@ class AudioService {
     await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
 
     this.meteringHistory = [];
+    this.recordingStartTime = Date.now();
+    this.recordedDurationSec = 0;
     const recorder = new AudioModule.AudioRecorder({
       ...RecordingPresets.HIGH_QUALITY,
       isMeteringEnabled: true,
@@ -76,6 +80,10 @@ class AudioService {
     if (!this.recorder) return null;
 
     try {
+      const elapsed = this.recordingStartTime > 0 ? (Date.now() - this.recordingStartTime) / 1000 : 0;
+      const recTime = this.recorder.currentTime || 0;
+      this.recordedDurationSec = Math.max(recTime, elapsed);
+
       await this.recorder.stop();
       const uri = this.recorder.uri;
       this.recorder = null;
@@ -85,6 +93,14 @@ class AudioService {
       this.recorder = null;
       return null;
     }
+  }
+
+  getRecordedDuration(): number {
+    return this.recordedDurationSec;
+  }
+
+  hasPlayer(): boolean {
+    return this.player !== null;
   }
 
   async playSound(
@@ -105,8 +121,8 @@ class AudioService {
     if (onStatusUpdate) {
       this.playerSubscription = player.addListener('playbackStatusUpdate', (status) => {
         onStatusUpdate({
-          positionMillis: status.currentTime * 1000,
-          durationMillis: (status.duration || 0) * 1000 || 1,
+          positionMillis: (status.currentTime || 0) * 1000,
+          durationMillis: (status.duration || 0) * 1000,
           isPlaying: status.playing,
           didJustFinish: status.didJustFinish,
         });

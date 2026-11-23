@@ -33,10 +33,16 @@ export function AudioWaveform({
   const activeBarIndex = Math.floor(progressRatio * bars.length);
 
   const formatTime = (secs: number) => {
+    if (!secs || isNaN(secs) || secs < 0) return '0:00';
     const m = Math.floor(secs / 60);
     const s = Math.floor(secs % 60);
     return `${m}:${s < 10 ? '0' : ''}${s}`;
   };
+
+  const remainingSec = Math.max(0, Math.ceil(totalDurationSec - currentPositionSec));
+  const countdownText = isPlaying || currentPositionSec > 0
+    ? `-${formatTime(remainingSec)}`
+    : formatTime(totalDurationSec);
 
   return (
     <View style={styles.container}>
@@ -72,7 +78,7 @@ export function AudioWaveform({
       {/* Time indicators */}
       <View style={styles.timeRow}>
         <Text style={styles.timeText}>{formatTime(currentPositionSec)}</Text>
-        <Text style={styles.timeText}>{formatTime(totalDurationSec)}</Text>
+        <Text style={styles.timeText}>{countdownText}</Text>
       </View>
     </View>
   );

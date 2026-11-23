@@ -9,7 +9,7 @@ import {
   ScrollView,
 } from 'react-native';
 import { useLocalSearchParams, router } from 'expo-router';
-import { Mic, Square, Play, Pause, RotateCcw, ArrowRight, Sparkles, CheckCircle } from 'lucide-react-native';
+import { Mic, Square, Play, Pause, RotateCcw, ArrowRight, CheckCircle, Sparkles } from 'lucide-react-native';
 import { Colors, Spacing, Typography, MinTouchTarget } from '@/constants/theme';
 import { audioService } from '@/services/audio';
 import { sessionsService, evaluationsService } from '@/services/api';
@@ -43,7 +43,7 @@ export default function SessionScreen() {
   // Playback state during review
   const [isPlayingReview, setIsPlayingReview] = useState(false);
   const [reviewPositionSec, setReviewPositionSec] = useState(0);
-  const [reviewDurationSec, setReviewDurationSec] = useState(1);
+  const [reviewDurationSec, setReviewDurationSec] = useState(0);
 
   // Processing state
   const [processStageMessage, setProcessStageMessage] = useState('Uploading recording...');
@@ -130,8 +130,12 @@ export default function SessionScreen() {
       const uri = await audioService.stopRecording();
       if (uri) {
         setRecordedUri(uri);
-        const recordedDur = speakingLimit - speakingTimeLeft;
+        const actualDur = Math.round(audioService.getRecordedDuration());
+        const fallbackDur = speakingLimit - speakingTimeLeft;
+        const recordedDur = actualDur > 0 ? actualDur : fallbackDur;
         setReviewDurationSec(Math.max(recordedDur, 1));
+        setReviewPositionSec(0);
+        setIsPlayingReview(false);
         setStage('review');
       } else {
         Alert.alert('Error', 'No recording data captured. Try again.');
@@ -149,29 +153,39 @@ export default function SessionScreen() {
     if (!recordedUri) return;
 
     if (isPlayingReview) {
-      await audioService.pauseSound();
+      audioService.pauseSound();
       setIsPlayingReview(false);
     } else {
-      setIsPlayingReview(true);
-      await audioService.playSound(recordedUri, (status) => {
-        setReviewPositionSec(status.positionMillis / 1000);
-        setReviewDurationSec(status.durationMillis / 1000);
-        if (status.didJustFinish) {
-          setIsPlayingReview(false);
-          setReviewPositionSec(0);
-        }
-      });
+      // If player already active and paused mid-way, resume directly
+      if (audioService.hasPlayer() && reviewPositionSec > 0) {
+        audioService.resumeSound();
+        setIsPlayingReview(true);
+      } else {
+        setIsPlayingReview(true);
+        await audioService.playSound(recordedUri, (status) => {
+          setReviewPositionSec(status.positionMillis / 1000);
+          if (status.durationMillis > 0) {
+            setReviewDurationSec(status.durationMillis / 1000);
+          }
+          if (status.didJustFinish) {
+            setIsPlayingReview(false);
+            setReviewPositionSec(0);
+          }
+        });
+      }
     }
   };
 
   const handleReviewSeek = async (targetSec: number) => {
     setReviewPositionSec(targetSec);
-    await audioService.seekSound(targetSec * 1000);
+    if (audioService.hasPlayer()) {
+      await audioService.seekSound(targetSec * 1000);
+    }
   };
 
   // Re-record
   const handleReRecord = async () => {
-    await audioService.stopSound();
+    audioService.stopSound();
     setIsPlayingReview(false);
     setRecordedUri(null);
     setPrepTimeLeft(prepLimit);
@@ -181,14 +195,14 @@ export default function SessionScreen() {
   // Submit recording for AI evaluation
   const handleSubmitEvaluation = async () => {
     if (!recordedUri) return;
-    await audioService.stopSound();
+    audioService.stopSound();
     setStage('processing');
 
     try {
       const userId = await getOrCreateUserId();
       const topicId = params.topicId ? parseInt(params.topicId, 10) : undefined;
 
-      setProcessStageMessage('Uploading audio to Clario server...');
+      setProcessStageMessage('Uploading speech recording...');
       setProcessProgress(20);
 
       const uploadRes = await sessionsService.uploadSpeechSession(recordedUri, userId, topicId);
@@ -197,18 +211,18 @@ export default function SessionScreen() {
       // Poll asynchronous evaluation status
       await evaluationsService.pollEvaluationStatus(sessionId, (status) => {
         if (status.stage === 'transcribing') {
-          setProcessStageMessage('Transcribing speech and detecting filler words with Deepgram...');
-          setProcessProgress(50);
+          setProcessStageMessage('Transcribing speech & detecting filler patterns...');
+          setProcessProgress(45);
         } else if (status.stage === 'analyzing_acoustics') {
-          setProcessStageMessage('Analyzing acoustic properties, pauses, and volume with Librosa...');
+          setProcessStageMessage('Analyzing acoustic cadence, pauses & stability...');
           setProcessProgress(70);
         } else if (status.stage === 'evaluating') {
-          setProcessStageMessage('Scoring 7 articulation dimensions and coaching tips with AI...');
+          setProcessStageMessage('Evaluating articulation dimensions & coaching insights...');
           setProcessProgress(90);
         }
       });
 
-      setProcessStageMessage('Evaluation complete!');
+      setProcessStageMessage('Finalizing evaluation report...');
       setProcessProgress(100);
 
       // Navigate to evaluation screen
@@ -234,25 +248,36 @@ export default function SessionScreen() {
 
   return (
     <View style={styles.container}>
-      <ScrollView contentContainerStyle={styles.scrollContent}>
-        {/* Topic Context Card */}
-        <View style={styles.topicCard}>
-          <View style={styles.badgeRow}>
-            <View style={styles.categoryBadge}>
-              <Text style={styles.categoryBadgeText}>{(params.category || 'Challenge').toUpperCase()}</Text>
+      <ScrollView
+        contentContainerStyle={[
+          styles.scrollContent,
+          stage === 'processing' && styles.scrollContentCentered,
+        ]}
+      >
+        {/* Topic Context Card: Hidden during evaluation */}
+        {stage !== 'processing' && (
+          <View style={styles.topicCard}>
+            <View style={styles.badgeRow}>
+              <View style={styles.categoryBadge}>
+                <Text style={styles.categoryBadgeText}>{(params.category || 'Challenge').toUpperCase()}</Text>
+              </View>
+              <View style={styles.difficultyBadge}>
+                <Text style={styles.difficultyText}>{params.difficulty || 'Intermediate'}</Text>
+              </View>
             </View>
-            <Text style={styles.difficultyText}>{params.difficulty || 'Intermediate'}</Text>
-          </View>
-          <Text style={styles.topicTitle}>{params.title}</Text>
-          <Text style={styles.topicPrompt}>"{params.prompt}"</Text>
+            <Text style={styles.topicTitle}>{params.title}</Text>
+            <View style={styles.promptContainer}>
+              <Text style={styles.topicPrompt}>{params.prompt}</Text>
+            </View>
 
-          {params.framework && (
-            <View style={styles.frameworkBar}>
-              <Sparkles size={14} color={Colors.dark.accent} />
-              <Text style={styles.frameworkText}>Framework: {params.framework}</Text>
-            </View>
-          )}
-        </View>
+            {params.framework && (
+              <View style={styles.frameworkBar}>
+                <Sparkles size={14} color={Colors.dark.accent} />
+                <Text style={styles.frameworkText}>{params.framework}</Text>
+              </View>
+            )}
+          </View>
+        )}
 
         {/* STAGE 1: PREPARATION COUNTDOWN */}
         {stage === 'prep' && (
@@ -307,11 +332,11 @@ export default function SessionScreen() {
           <View style={styles.stageContainer}>
             <View style={styles.reviewHeader}>
               <CheckCircle size={22} color={Colors.dark.success} />
-              <Text style={styles.reviewTitle}>Session Completed!</Text>
+              <Text style={styles.reviewTitle}>Recording Captured</Text>
             </View>
 
             <Text style={styles.reviewSubtitle}>
-              Listen to your response or submit for detailed 7-dimension AI evaluation.
+              Listen back or submit for comprehensive 7-dimension speech evaluation.
             </Text>
 
             {/* Waveform Player */}
@@ -345,19 +370,23 @@ export default function SessionScreen() {
           </View>
         )}
 
-        {/* STAGE 4: PROCESSING OVERLAY */}
+        {/* STAGE 4: PROCESSING EVALUATION */}
         {stage === 'processing' && (
-          <View style={styles.processingCard}>
-            <ActivityIndicator size="large" color={Colors.dark.text} />
+          <View style={styles.processingContainer}>
+            <View style={styles.spinnerWrapper}>
+              <ActivityIndicator size="large" color={Colors.dark.accent} />
+            </View>
             <Text style={styles.processingTitle}>Evaluating Articulation</Text>
             <Text style={styles.processingStage}>{processStageMessage}</Text>
 
             <View style={styles.processingTrack}>
               <View style={[styles.processingFill, { width: `${processProgress}%` }]} />
             </View>
-            <Text style={styles.processingNote}>
-              Deepgram STT • Librosa Acoustics • OpenAI Dimensions
-            </Text>
+
+            <View style={styles.processingMetaRow}>
+              <Text style={styles.processingPercent}>{processProgress}%</Text>
+              <Text style={styles.processingHint}>Analyzing clarity, cadence & structure</Text>
+            </View>
           </View>
         )}
       </ScrollView>
@@ -377,10 +406,15 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     width: '100%',
   },
+  scrollContentCentered: {
+    flexGrow: 1,
+    justifyContent: 'center',
+    paddingVertical: Spacing.eight,
+  },
   topicCard: {
     backgroundColor: Colors.dark.surface,
-    borderRadius: 18,
-    padding: Spacing.four,
+    borderRadius: 20,
+    padding: Spacing.five,
     borderWidth: 1,
     borderColor: Colors.dark.border,
     marginBottom: Spacing.five,
@@ -389,59 +423,78 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: Spacing.two,
+    marginBottom: Spacing.three,
   },
   categoryBadge: {
-    backgroundColor: Colors.dark.surfaceHighlight,
-    paddingHorizontal: Spacing.two + 2,
-    paddingVertical: 3,
-    borderRadius: 6,
+    backgroundColor: 'rgba(56, 189, 248, 0.1)',
+    borderWidth: 1,
+    borderColor: 'rgba(56, 189, 248, 0.25)',
+    paddingHorizontal: Spacing.two + 4,
+    paddingVertical: 4,
+    borderRadius: 999,
   },
   categoryBadgeText: {
     ...Typography.labelSmall,
     color: Colors.dark.accent,
     fontSize: 10,
     fontWeight: '700',
+    letterSpacing: 0.5,
+  },
+  difficultyBadge: {
+    backgroundColor: Colors.dark.surfaceHighlight,
+    paddingHorizontal: Spacing.two + 2,
+    paddingVertical: 3,
+    borderRadius: 6,
   },
   difficultyText: {
-    ...Typography.bodySmall,
+    ...Typography.labelSmall,
     color: Colors.dark.textSecondary,
+    fontSize: 11,
   },
   topicTitle: {
     ...Typography.titleLarge,
     color: Colors.dark.text,
-    marginBottom: 6,
+    marginBottom: Spacing.two,
+    letterSpacing: -0.3,
+  },
+  promptContainer: {
+    borderLeftWidth: 3,
+    borderLeftColor: Colors.dark.accent,
+    paddingLeft: Spacing.three,
+    marginVertical: Spacing.two,
   },
   topicPrompt: {
     ...Typography.bodyLarge,
     color: Colors.dark.textSecondary,
     lineHeight: 24,
-    fontStyle: 'italic',
-    marginBottom: Spacing.three,
   },
   frameworkBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    backgroundColor: 'rgba(56, 189, 248, 0.08)',
+    gap: 8,
+    backgroundColor: 'rgba(56, 189, 248, 0.06)',
+    borderWidth: 1,
+    borderColor: 'rgba(56, 189, 248, 0.15)',
     paddingHorizontal: Spacing.three,
-    paddingVertical: 6,
-    borderRadius: 8,
+    paddingVertical: Spacing.two,
+    borderRadius: 10,
+    marginTop: Spacing.two,
   },
   frameworkText: {
     ...Typography.bodySmall,
     color: Colors.dark.accent,
     fontWeight: '600',
+    flex: 1,
   },
   stageContainer: {
     alignItems: 'center',
     paddingVertical: Spacing.four,
   },
   countdownCircle: {
-    width: 140,
-    height: 140,
-    borderRadius: 70,
-    borderWidth: 3,
+    width: 130,
+    height: 130,
+    borderRadius: 65,
+    borderWidth: 2.5,
     borderColor: Colors.dark.accent,
     alignItems: 'center',
     justifyContent: 'center',
@@ -449,7 +502,7 @@ const styles = StyleSheet.create({
     marginVertical: Spacing.four,
   },
   countdownNumber: {
-    fontSize: 54,
+    fontSize: 50,
     fontWeight: '800',
     color: Colors.dark.text,
     fontVariant: ['tabular-nums'],
@@ -458,6 +511,7 @@ const styles = StyleSheet.create({
     ...Typography.labelSmall,
     color: Colors.dark.textSecondary,
     fontSize: 9,
+    letterSpacing: 0.8,
   },
   stageInstruction: {
     ...Typography.bodyMedium,
@@ -487,12 +541,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: 'rgba(239, 68, 68, 0.15)',
-    paddingHorizontal: Spacing.three,
+    backgroundColor: 'rgba(239, 68, 68, 0.12)',
+    paddingHorizontal: Spacing.three + 2,
     paddingVertical: 6,
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: Colors.dark.recording,
+    borderColor: 'rgba(239, 68, 68, 0.3)',
     marginBottom: Spacing.four,
   },
   pulsingDot: {
@@ -505,6 +559,7 @@ const styles = StyleSheet.create({
     ...Typography.labelSmall,
     color: Colors.dark.recording,
     fontWeight: '700',
+    letterSpacing: 0.5,
   },
   speakingTimerText: {
     fontSize: 64,
@@ -517,6 +572,7 @@ const styles = StyleSheet.create({
     color: Colors.dark.textSecondary,
     marginTop: -4,
     marginBottom: Spacing.two,
+    letterSpacing: 0.8,
   },
   stopButton: {
     backgroundColor: Colors.dark.recording,
@@ -526,7 +582,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    marginBottom: 4,
+    marginBottom: 6,
   },
   reviewTitle: {
     ...Typography.titleLarge,
@@ -536,7 +592,8 @@ const styles = StyleSheet.create({
     ...Typography.bodySmall,
     color: Colors.dark.textSecondary,
     textAlign: 'center',
-    marginBottom: Spacing.two,
+    marginBottom: Spacing.three,
+    paddingHorizontal: Spacing.two,
   },
   playButton: {
     width: 56,
@@ -586,43 +643,66 @@ const styles = StyleSheet.create({
     color: Colors.dark.background,
     fontWeight: '700',
   },
-  processingCard: {
+  processingContainer: {
     backgroundColor: Colors.dark.surface,
-    borderRadius: 20,
-    padding: Spacing.six,
+    borderRadius: 24,
+    padding: Spacing.seven,
     borderWidth: 1,
-    borderColor: Colors.dark.border,
+    borderColor: Colors.dark.borderLight,
     alignItems: 'center',
-    marginVertical: Spacing.four,
+    width: '100%',
+  },
+  spinnerWrapper: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: 'rgba(56, 189, 248, 0.1)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: Spacing.four,
   },
   processingTitle: {
-    ...Typography.titleMedium,
+    ...Typography.titleLarge,
     color: Colors.dark.text,
-    marginTop: Spacing.four,
-    marginBottom: 4,
+    marginBottom: 6,
+    textAlign: 'center',
   },
   processingStage: {
     ...Typography.bodyMedium,
     color: Colors.dark.textSecondary,
     textAlign: 'center',
-    marginBottom: Spacing.five,
+    marginBottom: Spacing.six,
+    minHeight: 22,
   },
   processingTrack: {
     width: '100%',
-    height: 8,
-    backgroundColor: Colors.dark.surfaceHighlight,
-    borderRadius: 4,
+    height: 6,
+    backgroundColor: Colors.dark.surfaceElevated,
+    borderRadius: 3,
     overflow: 'hidden',
-    marginBottom: Spacing.three,
+    marginBottom: Spacing.two,
   },
   processingFill: {
     height: '100%',
     backgroundColor: Colors.dark.accent,
-    borderRadius: 4,
+    borderRadius: 3,
   },
-  processingNote: {
+  processingMetaRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    width: '100%',
+    alignItems: 'center',
+    marginTop: Spacing.one,
+  },
+  processingPercent: {
+    ...Typography.labelSmall,
+    color: Colors.dark.accent,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+  },
+  processingHint: {
     ...Typography.labelSmall,
     color: Colors.dark.textMuted,
-    fontSize: 10,
+    fontSize: 11,
   },
 });

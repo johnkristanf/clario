@@ -18,6 +18,48 @@ interface AuthState {
   isAuthenticated: boolean;
   signInWithGoogle: () => Promise<{ success: boolean; error: string | null }>;
   signOut: () => Promise<void>;
+  handleOAuthCallback: (
+    input:
+      | string
+      | {
+          code?: string;
+          accessToken?: string;
+          refreshToken?: string;
+          error?: string;
+          errorDescription?: string;
+        }
+  ) => Promise<{ success: boolean; error: string | null }>;
+}
+
+export function parseOAuthUrl(url: string) {
+  try {
+    const parsed = new URL(url);
+    const searchParams = parsed.searchParams;
+    const hashParams = new URLSearchParams(parsed.hash ? parsed.hash.replace(/^#/, '') : '');
+
+    const code = searchParams.get('code') || hashParams.get('code');
+    const accessToken = searchParams.get('access_token') || hashParams.get('access_token');
+    const refreshToken = searchParams.get('refresh_token') || hashParams.get('refresh_token');
+    const error = searchParams.get('error') || hashParams.get('error');
+    const errorDescription =
+      searchParams.get('error_description') || hashParams.get('error_description');
+
+    return { code, accessToken, refreshToken, error, errorDescription };
+  } catch {
+    const queryPart = url.includes('?') ? url.split('?')[1].split('#')[0] : '';
+    const hashPart = url.includes('#') ? url.split('#')[1] : '';
+    const searchParams = new URLSearchParams(queryPart);
+    const hashParams = new URLSearchParams(hashPart);
+
+    const code = searchParams.get('code') || hashParams.get('code');
+    const accessToken = searchParams.get('access_token') || hashParams.get('access_token');
+    const refreshToken = searchParams.get('refresh_token') || hashParams.get('refresh_token');
+    const error = searchParams.get('error') || hashParams.get('error');
+    const errorDescription =
+      searchParams.get('error_description') || hashParams.get('error_description');
+
+    return { code, accessToken, refreshToken, error, errorDescription };
+  }
 }
 
 const AuthContext = createContext<AuthState | undefined>(undefined);
@@ -26,6 +68,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const processedCodes = React.useRef<Set<string>>(new Set());
 
   // Sync the authenticated user to the backend
   const syncUser = useCallback(async (s: Session) => {
@@ -41,6 +84,99 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // non-fatal — backend may be unreachable in dev
     }
   }, []);
+
+  const handleOAuthCallback = useCallback(
+    async (
+      input:
+        | string
+        | {
+            code?: string;
+            accessToken?: string;
+            refreshToken?: string;
+            error?: string;
+            errorDescription?: string;
+          }
+    ): Promise<{ success: boolean; error: string | null }> => {
+      try {
+        const { code, accessToken, refreshToken, error, errorDescription } =
+          typeof input === 'string' ? parseOAuthUrl(input) : input;
+
+        if (error || errorDescription) {
+          return {
+            success: false,
+            error: errorDescription || error || 'OAuth authentication failed',
+          };
+        }
+
+        // 1. PKCE Flow (Exchange authorization code for session)
+        if (code) {
+          if (processedCodes.current.has(code)) {
+            const { data: currentSession } = await supabase.auth.getSession();
+            if (currentSession.session) {
+              setSession(currentSession.session);
+              setUser(currentSession.session.user);
+              return { success: true, error: null };
+            }
+          }
+
+          processedCodes.current.add(code);
+          const { data, error: exchangeError } = await supabase.auth.exchangeCodeForSession(code);
+
+          if (exchangeError) {
+            // Check if already active
+            const { data: currentSession } = await supabase.auth.getSession();
+            if (currentSession.session) {
+              setSession(currentSession.session);
+              setUser(currentSession.session.user);
+              await syncUser(currentSession.session);
+              return { success: true, error: null };
+            }
+            return { success: false, error: exchangeError.message };
+          }
+
+          if (data.session) {
+            setSession(data.session);
+            setUser(data.session.user);
+            await syncUser(data.session);
+            return { success: true, error: null };
+          }
+        }
+
+        // 2. Implicit Flow (Tokens in fragment)
+        if (accessToken && refreshToken) {
+          const { data: sessionData, error: sessionError } = await supabase.auth.setSession({
+            access_token: accessToken,
+            refresh_token: refreshToken,
+          });
+
+          if (sessionError) return { success: false, error: sessionError.message };
+
+          if (sessionData.session) {
+            setSession(sessionData.session);
+            setUser(sessionData.session.user);
+            await syncUser(sessionData.session);
+            return { success: true, error: null };
+          }
+        }
+
+        // Fallback check: verify active session
+        const { data: checkSession } = await supabase.auth.getSession();
+        if (checkSession.session) {
+          setSession(checkSession.session);
+          setUser(checkSession.session.user);
+          return { success: true, error: null };
+        }
+
+        return { success: false, error: 'No authentication parameters found in redirect URL' };
+      } catch (err: any) {
+        return {
+          success: false,
+          error: err?.message ?? 'Failed to complete authentication',
+        };
+      }
+    },
+    [syncUser]
+  );
 
   useEffect(() => {
     // Configure Google Sign-In with Web Client ID if available
@@ -81,10 +217,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
         const signinResult = await GoogleSignin.signIn();
 
-        if (signinResult.data?.idToken) {
+        const idToken = signinResult.data?.idToken || (signinResult as any)?.idToken;
+        if (idToken) {
           const { data, error: idTokenError } = await supabase.auth.signInWithIdToken({
             provider: 'google',
-            token: signinResult.data.idToken,
+            token: idToken,
           });
 
           if (idTokenError) throw idTokenError;
@@ -123,36 +260,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const result = await WebBrowser.openAuthSessionAsync(oauthData.url, redirectUrl);
 
       if (result.type === 'success' && result.url) {
-        // Parse token hash or search params from the redirect URL
-        const parsedUrl = new URL(result.url);
-        const params = new URLSearchParams(
-          parsedUrl.hash ? parsedUrl.hash.replace(/^#/, '') : parsedUrl.search
-        );
-        const accessToken = params.get('access_token');
-        const refreshToken = params.get('refresh_token');
+        return await handleOAuthCallback(result.url);
+      }
 
-        if (accessToken && refreshToken) {
-          const { data: sessionData, error: sessionError } = await supabase.auth.setSession({
-            access_token: accessToken,
-            refresh_token: refreshToken,
-          });
-
-          if (sessionError) return { success: false, error: sessionError.message };
-
-          if (sessionData.session) {
-            setSession(sessionData.session);
-            setUser(sessionData.session.user);
-            await syncUser(sessionData.session);
-            return { success: true, error: null };
-          }
-        }
+      // If dismissed/cancelled or handled concurrently by incoming deep link:
+      const { data: checkSession } = await supabase.auth.getSession();
+      if (checkSession.session) {
+        setSession(checkSession.session);
+        setUser(checkSession.session.user);
+        await syncUser(checkSession.session);
+        return { success: true, error: null };
       }
 
       return { success: false, error: null };
     } catch (err: any) {
       return { success: false, error: err?.message ?? 'Google Sign-In failed' };
     }
-  }, [syncUser]);
+  }, [handleOAuthCallback, syncUser]);
 
   const signOut = useCallback(async () => {
     try {
@@ -174,6 +298,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isAuthenticated: !!user,
         signInWithGoogle,
         signOut,
+        handleOAuthCallback,
       }}
     >
       {children}

@@ -1,3 +1,5 @@
+import { Platform } from 'react-native';
+import { File as ExpoFile } from 'expo-file-system';
 import { BaseApiService } from './base';
 import {
   PracticeSession,
@@ -14,11 +16,14 @@ export class SessionsService extends BaseApiService {
     const formData = new FormData();
     const filename = audioUri.split('/').pop() || 'recording.m4a';
 
-    formData.append('audio', {
-      uri: audioUri,
-      name: filename,
-      type: 'audio/m4a',
-    } as any);
+    if (Platform.OS === 'web') {
+      const response = await fetch(audioUri);
+      const blob = await response.blob();
+      formData.append('audio', blob, filename);
+    } else {
+      const file = new ExpoFile(audioUri);
+      formData.append('audio', file as unknown as Blob);
+    }
 
     formData.append('user_id', userId);
     if (topicId !== undefined && topicId !== null) {

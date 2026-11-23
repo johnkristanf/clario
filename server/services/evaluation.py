@@ -125,7 +125,7 @@ class EvaluationService:
         unique_words = set(words)
         ttr = len(unique_words) / total_words
         avg_len = sum(len(w) for w in words) / total_words
-        vocab_score = int(min(max(ttr * 65 + avg_len * 5 + 30, 45.0), 96.0))
+        vocabulary_score = int(min(max(ttr * 65 + avg_len * 5 + 30, 45.0), 96.0))
 
         # 3. Relevance Score (overlap with topic keywords)
         prompt_keywords = {w.lower() for w in topic_prompt.split() if len(w) > 3}

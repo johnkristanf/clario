@@ -59,3 +59,18 @@ async def test_evaluation_openai_responses_sdk_mock():
             assert kwargs["text"] == {"format": {"type": "json_object"}}
             assert "Clario's Master Articulation" in kwargs["instructions"]
             assert "Topic: Test (Category)" in kwargs["input"]
+
+
+def test_heuristic_evaluation_fallback():
+    eval_res = evaluation_service._heuristic_evaluation(
+        topic_prompt="Describe your favorite project and the challenges you faced.",
+        transcript="My favorite project was building a mobile application. First, we faced latency issues. Second, we solved it because of caching.",
+        acoustic_metrics={"pause_count": 2, "long_pauses_duration": 0.5, "vocal_steadiness_score": 80.0, "volume_variation_score": 75.0},
+        transcription_metrics={"speaking_rate_wpm": 135.0, "filler_words_count": 1},
+    )
+    assert eval_res is not None
+    assert "vocabulary_score" in eval_res
+    assert isinstance(eval_res["vocabulary_score"], int)
+    assert 0 <= eval_res["vocabulary_score"] <= 100
+    assert 0 <= eval_res["overall_score"] <= 100
+

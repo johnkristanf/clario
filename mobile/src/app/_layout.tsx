@@ -20,9 +20,10 @@ function RootNavigator() {
       const currentSegment = segments[0] as string | undefined;
       const inLogin = currentSegment === 'login';
       const inOnboarding = currentSegment === 'onboarding';
+      const inAuth = currentSegment === 'auth';
 
       if (!isAuthenticated) {
-        if (!inLogin) {
+        if (!inLogin && !inAuth) {
           router.replace('/login');
         }
         if (isMounted) setIsReady(true);
@@ -37,7 +38,7 @@ function RootNavigator() {
           }
         } else {
           // Already logged in before or onboarding finished: allow access to app tabs
-          if (inLogin || inOnboarding) {
+          if (inLogin || inOnboarding || inAuth) {
             router.replace('/(tabs)');
           }
         }
@@ -81,6 +82,9 @@ function RootNavigator() {
       >
         {/* Auth gate */}
         <Stack.Screen name="login" options={{ headerShown: false }} />
+
+        {/* OAuth redirect callback */}
+        <Stack.Screen name="auth/callback" options={{ headerShown: false }} />
 
         {/* First-time onboarding welcome walkthrough */}
         <Stack.Screen name="onboarding" options={{ headerShown: false }} />
