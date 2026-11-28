@@ -1,32 +1,49 @@
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
-import { Colors, Spacing, Typography } from '@/constants/theme';
+import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import { Check, AlertCircle, Play } from 'lucide-react-native';
+import { Colors, Spacing, Typography, MinTouchTarget } from '@/constants/theme';
+import { ImprovementItem, TranscriptAnalysisSegment } from '@/types';
 
 interface FeedbackCardProps {
   strengths: string[];
-  improvements: string[];
-  suggestedFramework?: string | null;
-  frameworkAdvice?: string | null;
+  improvements: (ImprovementItem | string)[];
+  transcriptAnalysis?: TranscriptAnalysisSegment[];
   comparisonToPrevious?: string | null;
+  currentAudioPositionSec?: number;
+  onJumpToTime?: (timestampSec: number, endSec?: number | null) => void;
+}
+
+function formatTimestamp(seconds: number): string {
+  const safe = Math.max(0, Math.floor(seconds));
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return `${mins}:${secs < 10 ? '0' : ''}${secs}`;
+}
+
+function isSegmentPlaying(
+  currentSec: number | undefined,
+  start: number | null | undefined,
+  end: number | null | undefined
+): boolean {
+  if (currentSec === undefined || start == null) return false;
+  const upper = end != null && end >= start ? end + 0.2 : start + 2.5;
+  return currentSec >= start && currentSec <= upper;
 }
 
 export function FeedbackCard({
   strengths,
   improvements,
-  suggestedFramework,
-  frameworkAdvice,
+  transcriptAnalysis = [],
   comparisonToPrevious,
+  currentAudioPositionSec,
+  onJumpToTime,
 }: FeedbackCardProps) {
+  const normalizedImprovements: ImprovementItem[] = improvements.map((item) =>
+    typeof item === 'string' ? { issue: item, quote: null, start: null, end: null } : item
+  );
+
   return (
     <View style={styles.container}>
-      {/* Longitudinal Comparison Banner (if available) */}
-      {comparisonToPrevious && (
-        <View style={styles.comparisonBanner}>
-          <Text style={styles.comparisonIcon}>📈</Text>
-          <Text style={styles.comparisonText}>{comparisonToPrevious}</Text>
-        </View>
-      )}
-
       {/* What You Did Well */}
       <View style={styles.sectionCard}>
         <View style={styles.sectionHeader}>
@@ -36,7 +53,9 @@ export function FeedbackCard({
         <View style={styles.bulletList}>
           {strengths.map((item, idx) => (
             <View key={idx} style={styles.bulletRow}>
-              <Text style={styles.checkIcon}>✓</Text>
+              <View style={styles.iconSlot}>
+                <Check size={15} color={Colors.dark.success} strokeWidth={2.5} />
+              </View>
               <Text style={styles.bulletText}>{item}</Text>
             </View>
           ))}
@@ -49,30 +68,152 @@ export function FeedbackCard({
           <View style={[styles.indicatorDot, { backgroundColor: Colors.dark.warning }]} />
           <Text style={styles.sectionTitle}>Areas to Improve</Text>
         </View>
-        <View style={styles.bulletList}>
-          {improvements.map((item, idx) => (
-            <View key={idx} style={styles.bulletRow}>
-              <Text style={styles.warnIcon}>•</Text>
-              <Text style={styles.bulletText}>{item}</Text>
-            </View>
-          ))}
+        <View style={styles.improvementList}>
+          {normalizedImprovements.map((item, idx) => {
+            const canJump = item.start != null && Boolean(onJumpToTime);
+            const active = isSegmentPlaying(currentAudioPositionSec, item.start, item.end);
+
+            return (
+              <View
+                key={idx}
+                style={[styles.improvementItem, idx > 0 && styles.itemDivider]}
+              >
+                <View style={styles.bulletRow}>
+                  <View style={styles.iconSlot}>
+                    <AlertCircle size={15} color={Colors.dark.warning} strokeWidth={2.2} />
+                  </View>
+                  <Text style={styles.improvementIssue}>{item.issue}</Text>
+                </View>
+
+                {item.quote ? (
+                  <TouchableOpacity
+                    activeOpacity={canJump ? 0.72 : 1}
+                    disabled={!canJump}
+                    onPress={() => {
+                      if (canJump && item.start != null) onJumpToTime?.(item.start, item.end);
+                    }}
+                    accessibilityRole={canJump ? 'button' : 'text'}
+                    accessibilityLabel={
+                      canJump && item.start != null
+                        ? `Jump audio to ${formatTimestamp(item.start)}: ${item.quote}`
+                        : item.quote
+                    }
+                    style={[
+                      styles.quoteTouchBlock,
+                      styles.quoteImproveBlock,
+                      active && styles.quoteActiveImprove,
+                    ]}
+                  >
+                    <Text style={styles.quoteText}>“{item.quote}”</Text>
+                    {canJump && item.start != null && (
+                      <View style={styles.timePillRow}>
+                        <View style={[styles.timePill, active && styles.timePillActive]}>
+                          <Play
+                            size={11}
+                            color={active ? Colors.dark.background : Colors.dark.warning}
+                            fill={active ? Colors.dark.background : Colors.dark.warning}
+                          />
+                          <Text
+                            style={[
+                              styles.timePillText,
+                              { color: active ? Colors.dark.background : Colors.dark.warning },
+                            ]}
+                          >
+                            {formatTimestamp(item.start)}
+                          </Text>
+                        </View>
+                      </View>
+                    )}
+                  </TouchableOpacity>
+                ) : null}
+              </View>
+            );
+          })}
         </View>
       </View>
 
-      {/* Suggested Framework & Actionable Drill */}
-      {suggestedFramework && (
-        <View style={styles.frameworkCard}>
-          <View style={styles.frameworkTag}>
-            <Text style={styles.frameworkTagText}>COACHING FRAMEWORK</Text>
-          </View>
-          <Text style={styles.frameworkTitle}>{suggestedFramework}</Text>
-          {frameworkAdvice ? (
-            <Text style={styles.frameworkAdvice}>{frameworkAdvice}</Text>
-          ) : (
-            <Text style={styles.frameworkAdvice}>
-              Structure ideas systematically: Lead with your core point, support with rationale and concrete examples, then reiterate firmly.
+      {/* Transcript Analysis */}
+      {transcriptAnalysis.length > 0 && (
+        <View style={styles.sectionCard}>
+          <View style={styles.analysisHeader}>
+            <View style={styles.sectionHeader}>
+              <View style={[styles.indicatorDot, { backgroundColor: Colors.dark.accent }]} />
+              <Text style={styles.sectionTitle}>Transcript Analysis</Text>
+            </View>
+            <Text style={styles.sectionHint}>
+              Tap a highlighted segment to jump to that part of the audio
             </Text>
-          )}
+          </View>
+
+          <View style={styles.analysisList}>
+            {transcriptAnalysis.map((seg, idx) => {
+              const isStrength = seg.category === 'strength';
+              const canJump = seg.start != null && Boolean(onJumpToTime);
+              const active = isSegmentPlaying(currentAudioPositionSec, seg.start, seg.end);
+              const accentColor = isStrength ? Colors.dark.success : Colors.dark.warning;
+
+              return (
+                <TouchableOpacity
+                  key={idx}
+                  activeOpacity={canJump ? 0.72 : 1}
+                  disabled={!canJump}
+                  onPress={() => {
+                    if (canJump && seg.start != null) onJumpToTime?.(seg.start, seg.end);
+                  }}
+                  accessibilityRole={canJump ? 'button' : 'text'}
+                  accessibilityLabel={
+                    canJump && seg.start != null
+                      ? `${seg.label}. Jump audio to ${formatTimestamp(seg.start)}`
+                      : seg.label
+                  }
+                  style={[styles.analysisSegment, idx > 0 && styles.itemDivider]}
+                >
+                  <View style={styles.segmentHeaderRow}>
+                    <View style={styles.segmentLabelRow}>
+                      <View style={[styles.segmentDot, { backgroundColor: accentColor }]} />
+                      <Text style={[styles.segmentLabel, { color: accentColor }]}>
+                        {seg.label}
+                      </Text>
+                    </View>
+                    {canJump && seg.start != null && (
+                      <View
+                        style={[
+                          styles.timePill,
+                          active && (isStrength ? styles.timePillActiveSuccess : styles.timePillActive),
+                        ]}
+                      >
+                        <Play
+                          size={11}
+                          color={active ? Colors.dark.background : accentColor}
+                          fill={active ? Colors.dark.background : accentColor}
+                        />
+                        <Text
+                          style={[
+                            styles.timePillText,
+                            { color: active ? Colors.dark.background : accentColor },
+                          ]}
+                        >
+                          {formatTimestamp(seg.start)}
+                        </Text>
+                      </View>
+                    )}
+                  </View>
+
+                  <View
+                    style={[
+                      styles.quoteTouchBlock,
+                      isStrength ? styles.quoteStrengthBlock : styles.quoteImproveBlock,
+                      active && (isStrength ? styles.quoteActiveStrength : styles.quoteActiveImprove),
+                    ]}
+                  >
+                    <Text style={styles.quoteText}>“{seg.quote}”</Text>
+                  </View>
+
+                  {seg.note ? <Text style={styles.segmentNote}>{seg.note}</Text> : null}
+                </TouchableOpacity>
+              );
+            })}
+          </View>
         </View>
       )}
     </View>
@@ -83,25 +224,6 @@ const styles = StyleSheet.create({
   container: {
     gap: Spacing.four,
     marginVertical: Spacing.three,
-  },
-  comparisonBanner: {
-    backgroundColor: 'rgba(56, 189, 248, 0.1)',
-    borderColor: Colors.dark.accent,
-    borderWidth: 1,
-    borderRadius: 14,
-    padding: Spacing.three,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.three,
-  },
-  comparisonIcon: {
-    fontSize: 20,
-  },
-  comparisonText: {
-    ...Typography.bodyMedium,
-    color: Colors.dark.text,
-    flex: 1,
-    lineHeight: 20,
   },
   sectionCard: {
     backgroundColor: Colors.dark.surface,
@@ -116,6 +238,14 @@ const styles = StyleSheet.create({
     gap: Spacing.two,
     marginBottom: Spacing.three,
   },
+  analysisHeader: {
+    marginBottom: Spacing.three,
+  },
+  sectionHint: {
+    ...Typography.bodySmall,
+    color: Colors.dark.textSecondary,
+    marginTop: -Spacing.two,
+  },
   indicatorDot: {
     width: 8,
     height: 8,
@@ -126,24 +256,18 @@ const styles = StyleSheet.create({
     color: Colors.dark.text,
   },
   bulletList: {
-    gap: Spacing.two,
+    gap: Spacing.three,
   },
   bulletRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: Spacing.two,
   },
-  checkIcon: {
-    color: Colors.dark.success,
-    fontSize: 14,
-    lineHeight: 20,
-    fontWeight: '700',
-  },
-  warnIcon: {
-    color: Colors.dark.warning,
-    fontSize: 16,
-    lineHeight: 20,
-    fontWeight: '700',
+  iconSlot: {
+    width: 20,
+    height: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   bulletText: {
     ...Typography.bodyMedium,
@@ -151,34 +275,111 @@ const styles = StyleSheet.create({
     flex: 1,
     lineHeight: 22,
   },
-  frameworkCard: {
+  improvementList: {
+    gap: Spacing.three,
+  },
+  improvementItem: {
+    gap: Spacing.two,
+  },
+  itemDivider: {
+    borderTopWidth: 1,
+    borderTopColor: Colors.dark.border,
+    paddingTop: Spacing.three,
+  },
+  improvementIssue: {
+    ...Typography.bodyMedium,
+    color: Colors.dark.text,
+    flex: 1,
+    lineHeight: 22,
+  },
+  analysisList: {
+    gap: Spacing.three,
+  },
+  analysisSegment: {
+    minHeight: MinTouchTarget,
+    gap: Spacing.two,
+  },
+  segmentHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.two,
+  },
+  segmentLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+    flex: 1,
+  },
+  segmentDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  segmentLabel: {
+    ...Typography.labelLarge,
+    flex: 1,
+  },
+  quoteTouchBlock: {
+    minHeight: MinTouchTarget,
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.three,
+    justifyContent: 'center',
+    gap: Spacing.two,
+  },
+  quoteStrengthBlock: {
+    backgroundColor: 'rgba(16, 185, 129, 0.10)',
+    borderColor: 'rgba(16, 185, 129, 0.30)',
+  },
+  quoteImproveBlock: {
+    backgroundColor: 'rgba(245, 158, 11, 0.10)',
+    borderColor: 'rgba(245, 158, 11, 0.30)',
+  },
+  quoteActiveStrength: {
+    backgroundColor: 'rgba(16, 185, 129, 0.22)',
+    borderColor: Colors.dark.success,
+  },
+  quoteActiveImprove: {
+    backgroundColor: 'rgba(245, 158, 11, 0.22)',
+    borderColor: Colors.dark.warning,
+  },
+  quoteText: {
+    ...Typography.bodyMedium,
+    color: Colors.dark.text,
+    lineHeight: 21,
+  },
+  timePillRow: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+  },
+  timePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: Spacing.two + 2,
+    paddingVertical: 4,
+    borderRadius: 999,
     backgroundColor: Colors.dark.surfaceElevated,
-    borderRadius: 16,
-    padding: Spacing.five,
     borderWidth: 1,
     borderColor: Colors.dark.borderLight,
   },
-  frameworkTag: {
-    alignSelf: 'flex-start',
-    backgroundColor: Colors.dark.surfaceHighlight,
-    paddingHorizontal: Spacing.two,
-    paddingVertical: 3,
-    borderRadius: 6,
-    marginBottom: Spacing.two,
+  timePillActive: {
+    backgroundColor: Colors.dark.warning,
+    borderColor: Colors.dark.warning,
   },
-  frameworkTagText: {
+  timePillActiveSuccess: {
+    backgroundColor: Colors.dark.success,
+    borderColor: Colors.dark.success,
+  },
+  timePillText: {
     ...Typography.labelSmall,
-    color: Colors.dark.accent,
-    fontSize: 10,
+    fontVariant: ['tabular-nums'],
   },
-  frameworkTitle: {
-    ...Typography.titleMedium,
-    color: Colors.dark.text,
-    marginBottom: Spacing.two,
-  },
-  frameworkAdvice: {
-    ...Typography.bodyMedium,
+  segmentNote: {
+    ...Typography.bodySmall,
     color: Colors.dark.textSecondary,
-    lineHeight: 22,
+    lineHeight: 19,
   },
 });

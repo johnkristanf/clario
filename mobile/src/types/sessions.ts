@@ -30,6 +30,27 @@ export interface UserHistory {
   recent_sessions: PracticeSession[];
 }
 
+export interface DailyPracticePoint {
+  date: string;
+  minutes: number;
+}
+
+export interface DailyMetricPoint {
+  date: string;
+  words_per_minute: number;
+  overall_score: number;
+  clarity_score: number;
+  filler_words: number;
+  session_count: number;
+}
+
+export interface UserMetrics {
+  user_id: string;
+  days: number | null;
+  practice_minutes: DailyPracticePoint[];
+  trends: DailyMetricPoint[];
+}
+
 export interface UploadSpeechSessionResponse {
   session_id: string;
   status: string;

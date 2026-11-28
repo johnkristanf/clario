@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { Colors, Spacing, Typography } from '@/constants/theme';
+import { Colors, Fonts, Spacing, Typography } from '@/constants/theme';
 import { SpeechEvaluation } from '@/types';
 
 interface DimensionScoreCardProps {
@@ -66,32 +66,22 @@ export function DimensionScoreCard({ evaluation }: DimensionScoreCardProps) {
         <Text style={styles.subtitle}>7 measurable facets of spoken articulation</Text>
       </View>
 
-      <View style={styles.list}>
+      <View style={styles.tilesGrid}>
         {dimensions.map((dim, i) => {
-          const color = getScoreColor(dim.score);
+          const dotColor = getScoreColor(dim.score);
           return (
-            <View key={i} style={styles.dimRow}>
-              <View style={styles.dimTopRow}>
-                <View style={styles.dimLeft}>
-                  <Text style={styles.dimName}>{dim.name}</Text>
-                  <Text style={styles.dimSource}>{dim.source}</Text>
-                </View>
-                <View style={[styles.scoreBadge, { borderColor: color }]}>
-                  <Text style={[styles.scoreValue, { color }]}>{dim.score}</Text>
-                </View>
+            <View key={i} style={styles.tile}>
+              <View style={styles.tileTopRow}>
+                <View style={[styles.tileDot, { backgroundColor: dotColor }]} />
+                <Text style={styles.tileName} numberOfLines={1}>
+                  {dim.name}
+                </Text>
               </View>
-
-              {/* Progress track */}
-              <View style={styles.progressTrack}>
-                <View
-                  style={[
-                    styles.progressBar,
-                    {
-                      width: `${Math.min(dim.score, 100)}%`,
-                      backgroundColor: color,
-                    },
-                  ]}
-                />
+              <View style={styles.tileBottomRow}>
+                <Text style={styles.tileScore}>
+                  {Math.round(dim.score)}
+                  <Text style={styles.tileScoreMax}>/100</Text>
+                </Text>
               </View>
             </View>
           );
@@ -122,50 +112,55 @@ const styles = StyleSheet.create({
     color: Colors.dark.textSecondary,
     marginTop: 2,
   },
-  list: {
-    gap: Spacing.four,
-  },
-  dimRow: {
-    gap: Spacing.two,
-  },
-  dimTopRow: {
+  tilesGrid: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: Spacing.two,
+    marginTop: Spacing.one,
   },
-  dimLeft: {
+  tile: {
+    flexGrow: 1,
+    flexBasis: '47%',
+    backgroundColor: Colors.dark.surfaceElevated,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: Colors.dark.border,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.two + 2,
+    minHeight: 54,
+    justifyContent: 'center',
+    gap: 4,
+  },
+  tileTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  tileDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+  },
+  tileName: {
+    ...Typography.bodySmall,
+    color: Colors.dark.textSecondary,
+    fontFamily: Fonts.sansMedium,
     flex: 1,
   },
-  dimName: {
-    ...Typography.bodyLarge,
-    fontWeight: '600',
+  tileBottomRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: Spacing.one,
+  },
+  tileScore: {
+    ...Typography.labelLarge,
+    fontFamily: Fonts.sansBold,
     color: Colors.dark.text,
-  },
-  dimSource: {
-    ...Typography.labelSmall,
-    color: Colors.dark.textMuted,
-    marginTop: 1,
-  },
-  scoreBadge: {
-    paddingHorizontal: Spacing.two + 2,
-    paddingVertical: 2,
-    borderRadius: 8,
-    borderWidth: 1,
-    backgroundColor: Colors.dark.surfaceElevated,
-  },
-  scoreValue: {
-    ...Typography.bodyMedium,
-    fontWeight: '700',
     fontVariant: ['tabular-nums'],
   },
-  progressTrack: {
-    height: 6,
-    backgroundColor: Colors.dark.surfaceHighlight,
-    borderRadius: 3,
-    overflow: 'hidden',
-  },
-  progressBar: {
-    height: '100%',
-    borderRadius: 3,
+  tileScoreMax: {
+    ...Typography.bodySmall,
+    fontFamily: Fonts.sans,
+    color: Colors.dark.textMuted,
   },
 });

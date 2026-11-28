@@ -1,7 +1,8 @@
 import uuid
+from collections import defaultdict
 from datetime import datetime, timezone, timedelta
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, UploadFile
-from sqlalchemy.orm import Session
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, UploadFile
+from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import select, desc
 
 from db.session import get_db
@@ -9,7 +10,14 @@ from models.user import User
 from models.topic import Topic
 from models.session import PracticeSession
 from models.evaluation import SpeechEvaluation
-from schemas.session import PracticeSessionResponse, UserHistoryResponse, UserProgressionDimension
+from schemas.session import (
+    DailyMetricPoint,
+    DailyPracticePoint,
+    PracticeSessionResponse,
+    UserHistoryResponse,
+    UserMetricsResponse,
+    UserProgressionDimension,
+)
 from services.storage import storage_service
 from services.pipeline import pipeline_service
 
@@ -169,4 +177,77 @@ def get_user_history(user_id: str, db: Session = Depends(get_db)):
         dimension_progression=dimension_progression,
         persistent_weaknesses=persistent_weaknesses,
         recent_sessions=sessions[:15],
+    )
+
+
+@router.get("/user/{user_id}/metrics", response_model=UserMetricsResponse)
+def get_user_metrics(
+    user_id: str,
+    days: int | None = Query(default=None, ge=1, le=3650),
+    db: Session = Depends(get_db),
+):
+    today = datetime.now(timezone.utc).date()
+    stmt = (
+        select(PracticeSession)
+        .options(joinedload(PracticeSession.evaluation))
+        .where(PracticeSession.user_id == user_id)
+        .order_by(PracticeSession.created_at)
+    )
+    if days is not None:
+        start_date = today - timedelta(days=days - 1)
+        start_dt = datetime.combine(start_date, datetime.min.time(), tzinfo=timezone.utc)
+        stmt = stmt.where(PracticeSession.created_at >= start_dt)
+
+    sessions = db.scalars(stmt).all()
+
+    minutes_by_day: dict = defaultdict(float)
+    evals_by_day: dict = defaultdict(list)
+
+    for s in sessions:
+        dt = s.created_at if s.created_at.tzinfo else s.created_at.replace(tzinfo=timezone.utc)
+        day = dt.astimezone(timezone.utc).date()
+        minutes_by_day[day] += max(s.duration_seconds or 0.0, 0.0) / 60.0
+        if s.evaluation is not None:
+            evals_by_day[day].append(s.evaluation)
+
+    if days is not None:
+        cal_start = today - timedelta(days=days - 1)
+    elif minutes_by_day:
+        earliest = min(minutes_by_day.keys())
+        cal_start = min(earliest, today - timedelta(days=6))
+    else:
+        cal_start = None
+
+    practice_minutes: list[DailyPracticePoint] = []
+    if cal_start is not None:
+        span = (today - cal_start).days + 1
+        for offset in range(span):
+            d = cal_start + timedelta(days=offset)
+            practice_minutes.append(
+                DailyPracticePoint(
+                    date=d.isoformat(),
+                    minutes=round(minutes_by_day.get(d, 0.0), 2),
+                )
+            )
+
+    trends: list[DailyMetricPoint] = []
+    for d in sorted(evals_by_day.keys()):
+        evs = evals_by_day[d]
+        count = len(evs)
+        trends.append(
+            DailyMetricPoint(
+                date=d.isoformat(),
+                words_per_minute=round(sum(e.speaking_rate_wpm for e in evs) / count, 1),
+                overall_score=round(sum(e.overall_score for e in evs) / count, 1),
+                clarity_score=round(sum(e.clarity_score for e in evs) / count, 1),
+                filler_words=round(sum(e.filler_words_count for e in evs) / count, 1),
+                session_count=count,
+            )
+        )
+
+    return UserMetricsResponse(
+        user_id=user_id,
+        days=days,
+        practice_minutes=practice_minutes,
+        trends=trends,
     )

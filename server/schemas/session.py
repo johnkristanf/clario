@@ -32,6 +32,27 @@ class UserProgressionDimension(BaseModel):
     change: float
 
 
+class DailyPracticePoint(BaseModel):
+    date: str
+    minutes: float
+
+
+class DailyMetricPoint(BaseModel):
+    date: str
+    words_per_minute: float
+    overall_score: float
+    clarity_score: float
+    filler_words: float
+    session_count: int
+
+
+class UserMetricsResponse(BaseModel):
+    user_id: str
+    days: int | None = None
+    practice_minutes: list[DailyPracticePoint]
+    trends: list[DailyMetricPoint]
+
+
 class UserHistoryResponse(BaseModel):
     user_id: str
     total_sessions: int

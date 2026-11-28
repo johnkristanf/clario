@@ -28,3 +28,4 @@ class GeneratePersonalizedTopicRequest(BaseModel):
     user_id: str
     preferred_category: str | None = None
     preferred_difficulty: str | None = None
+    preferred_framework: str | None = None

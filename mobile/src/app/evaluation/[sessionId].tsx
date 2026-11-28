@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -6,11 +6,10 @@ import {
   ScrollView,
   TouchableOpacity,
   ActivityIndicator,
-  Share,
 } from 'react-native';
 import { useLocalSearchParams, router } from 'expo-router';
-import { Play, Pause, Share2, Home, Sparkles, Activity, MessageSquare } from 'lucide-react-native';
-import { Colors, Spacing, Typography, MinTouchTarget } from '@/constants/theme';
+import { Sparkles, Activity, MessageSquare, TrendingUp } from 'lucide-react-native';
+import { Colors, Fonts, Spacing, Typography, MinTouchTarget } from '@/constants/theme';
 import { sessionsService } from '@/services/api';
 import { PracticeSession, SpeechEvaluation } from '@/types';
 import { audioService } from '@/services/audio';
@@ -29,6 +28,7 @@ export default function EvaluationScreen() {
   const [isPlaying, setIsPlaying] = useState(false);
   const [audioPositionSec, setAudioPositionSec] = useState(0);
   const [audioDurationSec, setAudioDurationSec] = useState(1);
+  const segmentStopAtSecRef = useRef<number | null>(null);
 
   useEffect(() => {
     async function loadData() {
@@ -54,50 +54,87 @@ export default function EvaluationScreen() {
     };
   }, [sessionId]);
 
-  const togglePlayback = async () => {
-    if (!session?.audio_url) return;
+  const resolveAudioUrl = () => {
+    if (!session?.audio_url) return null;
+    return session.audio_url.startsWith('http')
+      ? session.audio_url
+      : `http://localhost:8000${session.audio_url}`;
+  };
 
-    if (isPlaying) {
-      await audioService.pauseSound();
-      setIsPlaying(false);
-    } else {
-      setIsPlaying(true);
-      // Resolve audio URI: handle local endpoint or remote Supabase URL
-      const fullUrl = session.audio_url.startsWith('http')
-        ? session.audio_url
-        : `http://localhost:8000${session.audio_url}`;
+  const startPlayback = async (startPositionSec?: number) => {
+    const fullUrl = resolveAudioUrl();
+    if (!fullUrl) return;
 
-      await audioService.playSound(fullUrl, (status) => {
-        setAudioPositionSec(status.positionMillis / 1000);
-        setAudioDurationSec(status.durationMillis / 1000);
+    setIsPlaying(true);
+    await audioService.playSound(
+      fullUrl,
+      (status) => {
+        const posSec = status.positionMillis / 1000;
+        setAudioPositionSec(posSec);
+        if (status.durationMillis > 0) {
+          setAudioDurationSec(status.durationMillis / 1000);
+        }
+        if (
+          segmentStopAtSecRef.current !== null &&
+          status.isPlaying &&
+          posSec >= segmentStopAtSecRef.current
+        ) {
+          segmentStopAtSecRef.current = null;
+          audioService.pauseSound();
+          setIsPlaying(false);
+          return;
+        }
         if (status.didJustFinish) {
+          segmentStopAtSecRef.current = null;
           setIsPlaying(false);
           setAudioPositionSec(0);
         }
-      });
+      },
+      startPositionSec
+    );
+  };
+
+  const togglePlayback = async () => {
+    if (!session?.audio_url) return;
+    segmentStopAtSecRef.current = null;
+
+    if (isPlaying) {
+      audioService.pauseSound();
+      setIsPlaying(false);
+    } else if (audioService.hasPlayer()) {
+      if (audioPositionSec === 0) {
+        await audioService.seekSound(0);
+      }
+      audioService.resumeSound();
+      setIsPlaying(true);
+    } else {
+      await startPlayback();
     }
   };
 
   const handleSeek = async (targetSec: number) => {
+    segmentStopAtSecRef.current = null;
     setAudioPositionSec(targetSec);
     await audioService.seekSound(targetSec * 1000);
   };
 
-  const handleWordClick = async (timestampSec: number) => {
-    if (!isPlaying) {
-      await togglePlayback();
-    }
-    await handleSeek(timestampSec);
-  };
+  const handleJumpToTime = async (timestampSec: number, endSec?: number | null) => {
+    if (!session?.audio_url) return;
+    const stopAt = endSec != null && endSec > timestampSec ? endSec : null;
+    segmentStopAtSecRef.current = null;
+    setAudioPositionSec(timestampSec);
 
-  const handleShare = async () => {
-    if (!evaluation) return;
-    try {
-      await Share.share({
-        message: `I just practiced my speech articulation on Clario and scored ${evaluation.overall_score}/100! Clarity: ${evaluation.clarity_score}%, Structure: ${evaluation.structure_score}%.`,
-      });
-    } catch {
-      // ignore
+    if (audioService.hasPlayer()) {
+      if (isPlaying) {
+        audioService.pauseSound();
+      }
+      await audioService.seekSound(timestampSec * 1000);
+      segmentStopAtSecRef.current = stopAt;
+      audioService.resumeSound();
+      setIsPlaying(true);
+    } else {
+      segmentStopAtSecRef.current = stopAt;
+      await startPlayback(timestampSec);
     }
   };
 
@@ -115,7 +152,7 @@ export default function EvaluationScreen() {
       <View style={styles.centerContainer}>
         <Text style={styles.errorTitle}>Evaluation Not Found</Text>
         <TouchableOpacity style={styles.homeButton} onPress={() => router.replace('/(tabs)')}>
-          <Text style={styles.homeButtonText}>Back to Daily Challenge</Text>
+          <Text style={styles.homeButtonText}>Back to Exercises</Text>
         </TouchableOpacity>
       </View>
     );
@@ -127,36 +164,26 @@ export default function EvaluationScreen() {
     return Colors.dark.danger;
   };
 
+  const overallMessage =
+    evaluation.overall_message ||
+    (evaluation.overall_score >= 80
+      ? 'Excellent articulate delivery with high structural clarity.'
+      : evaluation.overall_score >= 65
+      ? 'Solid foundational communication with targeted areas for refinement.'
+      : 'Good practice round; focus on transition structure and pacing.');
+
   return (
     <View style={styles.container}>
       <ScrollView contentContainerStyle={styles.content}>
         {/* Top Summary Banner */}
         <View style={styles.heroCard}>
-          <View style={styles.heroLeft}>
-            <Text style={styles.overallScoreLabel}>OVERALL ARTICULATION</Text>
-            <View style={styles.scoreRow}>
-              <Text style={[styles.overallScoreValue, { color: getScoreColor(evaluation.overall_score) }]}>
-                {evaluation.overall_score}
-              </Text>
-              <Text style={styles.scoreMax}>/100</Text>
-            </View>
-            <Text style={styles.heroSummary}>
-              {evaluation.overall_score >= 80
-                ? 'Excellent articulate delivery with high structural clarity.'
-                : evaluation.overall_score >= 65
-                ? 'Solid foundational communication with targeted areas for refinement.'
-                : 'Good practice round; focus on transition structure and pacing.'}
+          <View style={styles.scoreRow}>
+            <Text style={[styles.overallScoreValue, { color: getScoreColor(evaluation.overall_score) }]}>
+              {evaluation.overall_score}
             </Text>
+            <Text style={styles.scoreMax}>/100</Text>
           </View>
-
-          <View style={styles.heroActions}>
-            <TouchableOpacity style={styles.iconButton} onPress={handleShare}>
-              <Share2 size={18} color={Colors.dark.text} />
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.iconButton} onPress={() => router.replace('/(tabs)')}>
-              <Home size={18} color={Colors.dark.text} />
-            </TouchableOpacity>
-          </View>
+          <Text style={styles.heroSummary}>{overallMessage}</Text>
         </View>
 
         {/* Acoustic Summary Bar */}
@@ -180,19 +207,22 @@ export default function EvaluationScreen() {
           </View>
         </View>
 
+        {/* Previous Session Comparison */}
+        {evaluation.comparison_to_previous && (
+          <View style={styles.comparisonWrapper}>
+            <View style={styles.comparisonLabelRow}>
+              <TrendingUp size={13} color={Colors.dark.accent} />
+              <Text style={styles.comparisonLabel}>Progress vs. Last Session</Text>
+            </View>
+            <View style={styles.comparisonBanner}>
+              <Text style={styles.comparisonText}>{evaluation.comparison_to_previous}</Text>
+            </View>
+          </View>
+        )}
+
         {/* SECTION E: Audio Playback & Synchronized Transcript */}
         <View style={styles.sectionContainer}>
-          <View style={styles.sectionTitleRow}>
-            <Text style={styles.sectionTitle}>Recording Playback & Transcript</Text>
-            <TouchableOpacity style={styles.playInlineButton} onPress={togglePlayback}>
-              {isPlaying ? (
-                <Pause size={16} color={Colors.dark.background} />
-              ) : (
-                <Play size={16} color={Colors.dark.background} />
-              )}
-              <Text style={styles.playInlineText}>{isPlaying ? 'Pause' : 'Play Speech'}</Text>
-            </TouchableOpacity>
-          </View>
+          <Text style={styles.sectionTitle}>Recording Playback & Transcript</Text>
 
           {/* Interactive Audio Waveform Scrubber */}
           <AudioWaveform
@@ -200,6 +230,7 @@ export default function EvaluationScreen() {
             totalDurationSec={audioDurationSec}
             isPlaying={isPlaying}
             onSeek={handleSeek}
+            onTogglePlay={togglePlayback}
           />
 
           {/* Synchronized Transcript with word highlighting & click-to-seek */}
@@ -208,20 +239,21 @@ export default function EvaluationScreen() {
             wordTimings={evaluation.word_timings}
             pauses={evaluation.pauses}
             currentAudioPositionSec={audioPositionSec}
-            onWordClick={handleWordClick}
+            onWordClick={handleJumpToTime}
           />
         </View>
 
         {/* SECTION C: 7 Communication Dimensions Breakdown */}
         <DimensionScoreCard evaluation={evaluation} />
 
-        {/* Structured AI Feedback & Coaching */}
+        {/* Structured AI Feedback & Transcript Analysis */}
         <FeedbackCard
           strengths={evaluation.strengths}
           improvements={evaluation.improvements}
-          suggestedFramework={evaluation.suggested_framework}
-          frameworkAdvice={evaluation.framework_advice}
+          transcriptAnalysis={evaluation.transcript_analysis}
           comparisonToPrevious={evaluation.comparison_to_previous}
+          currentAudioPositionSec={audioPositionSec}
+          onJumpToTime={handleJumpToTime}
         />
 
         {/* Return Button */}
@@ -275,7 +307,7 @@ const styles = StyleSheet.create({
   homeButtonText: {
     ...Typography.bodyMedium,
     color: Colors.dark.background,
-    fontWeight: '700',
+    fontFamily: Fonts.sansBold,
   },
   heroCard: {
     backgroundColor: Colors.dark.surface,
@@ -284,54 +316,32 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: Colors.dark.border,
     flexDirection: 'row',
-    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: Spacing.four,
     marginBottom: Spacing.four,
-  },
-  heroLeft: {
-    flex: 1,
-    paddingRight: Spacing.three,
-  },
-  overallScoreLabel: {
-    ...Typography.labelSmall,
-    color: Colors.dark.accent,
-    letterSpacing: 1,
-    marginBottom: 4,
   },
   scoreRow: {
     flexDirection: 'row',
     alignItems: 'baseline',
-    marginBottom: 4,
   },
   overallScoreValue: {
-    fontSize: 52,
-    fontWeight: '800',
+    fontFamily: Fonts.sansExtraBold,
+    fontSize: 48,
+    lineHeight: 54,
     fontVariant: ['tabular-nums'],
   },
   scoreMax: {
-    fontSize: 20,
+    fontFamily: Fonts.sansSemiBold,
+    fontSize: 18,
     color: Colors.dark.textMuted,
-    marginLeft: 4,
-    fontWeight: '600',
+    marginLeft: 2,
+    fontVariant: ['tabular-nums'],
   },
   heroSummary: {
-    ...Typography.bodySmall,
+    ...Typography.bodyMedium,
     color: Colors.dark.textSecondary,
-    lineHeight: 18,
-  },
-  heroActions: {
-    flexDirection: 'row',
-    gap: Spacing.two,
-    alignItems: 'flex-start',
-  },
-  iconButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: Colors.dark.surfaceElevated,
-    borderWidth: 1,
-    borderColor: Colors.dark.border,
-    alignItems: 'center',
-    justifyContent: 'center',
+    flex: 1,
+    lineHeight: 21,
   },
   acousticRow: {
     flexDirection: 'row',
@@ -367,29 +377,38 @@ const styles = StyleSheet.create({
   sectionContainer: {
     marginVertical: Spacing.two,
   },
-  sectionTitleRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: Spacing.two,
-  },
   sectionTitle: {
     ...Typography.titleMedium,
     color: Colors.dark.text,
+    marginBottom: Spacing.one,
   },
-  playInlineButton: {
+  comparisonWrapper: {
+    marginBottom: Spacing.four,
+    gap: Spacing.two,
+  },
+  comparisonLabelRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    backgroundColor: Colors.dark.text,
-    paddingHorizontal: Spacing.three,
-    paddingVertical: 6,
-    borderRadius: 16,
+    gap: 5,
   },
-  playInlineText: {
+  comparisonLabel: {
     ...Typography.labelSmall,
-    color: Colors.dark.background,
-    fontWeight: '700',
+    color: Colors.dark.accent,
+    fontFamily: Fonts.sansSemiBold,
+    textTransform: 'uppercase' as const,
+    letterSpacing: 0.6,
+  },
+  comparisonBanner: {
+    backgroundColor: 'rgba(96, 165, 250, 0.1)',
+    borderColor: Colors.dark.accent,
+    borderWidth: 1,
+    borderRadius: 14,
+    padding: Spacing.three,
+  },
+  comparisonText: {
+    ...Typography.bodyMedium,
+    color: Colors.dark.text,
+    lineHeight: 20,
   },
   doneButton: {
     backgroundColor: Colors.dark.text,
@@ -402,6 +421,6 @@ const styles = StyleSheet.create({
   doneButtonText: {
     ...Typography.titleSmall,
     color: Colors.dark.background,
-    fontWeight: '700',
+    fontFamily: Fonts.sansBold,
   },
 });

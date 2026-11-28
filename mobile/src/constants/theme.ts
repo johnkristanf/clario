@@ -15,7 +15,7 @@ export const Colors = {
     textMuted: '#64748b', // slate-500
     primary: '#ffffff',
     primaryInverse: '#020617',
-    accent: '#38bdf8', // sky-400
+    accent: '#60a5fa', // blue-400
     success: '#10b981', // emerald-500
     warning: '#f59e0b', // amber-500
     danger: '#f43f5e', // rose-500
@@ -36,7 +36,7 @@ export const Colors = {
     textMuted: '#94a3b8', // slate-400
     primary: '#020617',
     primaryInverse: '#ffffff',
-    accent: '#0284c7', // sky-600
+    accent: '#2563eb', // blue-600
     success: '#059669', // emerald-600
     warning: '#d97706', // amber-600
     danger: '#e11d48', // rose-600
@@ -50,18 +50,21 @@ export type ThemeColor = keyof typeof Colors.dark;
 
 export const Palette = Colors.dark;
 
-export const Fonts = Platform.select({
-  ios: {
-    sans: 'system-ui',
-    serif: 'ui-serif',
-    mono: 'ui-monospace',
-  },
-  default: {
-    sans: 'normal',
-    serif: 'serif',
-    mono: 'monospace',
-  },
-});
+export const Fonts = {
+  display: 'Newsreader_700Bold',
+  heading: 'Newsreader_600SemiBold',
+  headingMedium: 'Newsreader_500Medium',
+  sans: 'PlusJakartaSans_400Regular',
+  sansMedium: 'PlusJakartaSans_500Medium',
+  sansSemiBold: 'PlusJakartaSans_600SemiBold',
+  sansBold: 'PlusJakartaSans_700Bold',
+  sansExtraBold: 'PlusJakartaSans_800ExtraBold',
+  serif: 'Newsreader_500Medium',
+  mono: Platform.select({
+    ios: 'ui-monospace',
+    default: 'monospace',
+  }) ?? 'monospace',
+} as const;
 
 export const Spacing = {
   half: 2,
@@ -79,52 +82,53 @@ export const Spacing = {
 
 export const Typography = {
   display: {
-    fontSize: 32,
-    lineHeight: 38,
-    fontWeight: '700' as const,
-    letterSpacing: -0.5,
+    fontFamily: Fonts.display,
+    fontSize: 34,
+    lineHeight: 40,
+    letterSpacing: -0.6,
   },
   titleLarge: {
-    fontSize: 24,
-    lineHeight: 30,
-    fontWeight: '700' as const,
+    fontFamily: Fonts.heading,
+    fontSize: 26,
+    lineHeight: 32,
     letterSpacing: -0.3,
   },
   titleMedium: {
-    fontSize: 20,
-    lineHeight: 26,
-    fontWeight: '600' as const,
+    fontFamily: Fonts.heading,
+    fontSize: 21,
+    lineHeight: 27,
+    letterSpacing: -0.2,
   },
   titleSmall: {
+    fontFamily: Fonts.sansBold,
     fontSize: 16,
     lineHeight: 22,
-    fontWeight: '600' as const,
   },
   bodyLarge: {
+    fontFamily: Fonts.sans,
     fontSize: 16,
     lineHeight: 24,
-    fontWeight: '400' as const,
   },
   bodyMedium: {
+    fontFamily: Fonts.sans,
     fontSize: 14,
-    lineHeight: 20,
-    fontWeight: '400' as const,
+    lineHeight: 21,
   },
   bodySmall: {
+    fontFamily: Fonts.sans,
     fontSize: 12,
-    lineHeight: 16,
-    fontWeight: '400' as const,
+    lineHeight: 17,
   },
   labelLarge: {
+    fontFamily: Fonts.sansSemiBold,
     fontSize: 14,
     lineHeight: 18,
-    fontWeight: '600' as const,
     letterSpacing: 0.1,
   },
   labelSmall: {
+    fontFamily: Fonts.sansSemiBold,
     fontSize: 11,
     lineHeight: 14,
-    fontWeight: '600' as const,
     letterSpacing: 0.5,
     textTransform: 'uppercase' as const,
   },

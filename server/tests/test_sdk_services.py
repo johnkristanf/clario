@@ -3,6 +3,8 @@ import pytest
 from unittest.mock import AsyncMock, patch, MagicMock
 from services.transcription import transcription_service
 from services.evaluation import evaluation_service
+from services.topic import topic_service
+from db.session import SessionLocal
 
 
 @pytest.mark.asyncio
@@ -57,6 +59,8 @@ async def test_evaluation_openai_responses_sdk_mock():
             args, kwargs = mock_oai_client.responses.create.call_args
             assert kwargs["model"] == "gpt-6-luna"
             assert kwargs["text"] == {"format": {"type": "json_object"}}
+            assert "temperature" not in kwargs
+            assert "json" in kwargs["input"].lower()
             assert "Clario's Master Articulation" in kwargs["instructions"]
             assert "Topic: Test (Category)" in kwargs["input"]
 
@@ -73,4 +77,104 @@ def test_heuristic_evaluation_fallback():
     assert isinstance(eval_res["vocabulary_score"], int)
     assert 0 <= eval_res["vocabulary_score"] <= 100
     assert 0 <= eval_res["overall_score"] <= 100
+    assert eval_res["overall_message"]
+    assert "suggested_framework" not in eval_res
+    assert "framework_advice" not in eval_res
+    assert len(eval_res["improvements"]) >= 1
+    assert isinstance(eval_res["improvements"][0], dict)
+    assert eval_res["improvements"][0]["issue"]
+    assert eval_res["improvements"][0]["quote"]
+    assert len(eval_res["transcript_analysis"]) >= 2
+    assert eval_res["transcript_analysis"][0]["label"]
+    assert eval_res["transcript_analysis"][0]["quote"]
+
+
+def test_quote_timestamp_matching():
+    word_timings = [
+        {"word": "i", "punctuated_word": "I", "start": 0.2, "end": 0.4},
+        {"word": "think", "punctuated_word": "think", "start": 0.45, "end": 0.7},
+        {"word": "clarity", "punctuated_word": "clarity", "start": 0.75, "end": 1.1},
+        {"word": "matters", "punctuated_word": "matters.", "start": 1.15, "end": 1.5},
+        {"word": "for", "punctuated_word": "For", "start": 2.0, "end": 2.2},
+        {"word": "example", "punctuated_word": "example,", "start": 2.25, "end": 2.6},
+        {"word": "testing", "punctuated_word": "testing", "start": 2.65, "end": 3.0},
+        {"word": "helps", "punctuated_word": "helps.", "start": 3.05, "end": 3.4},
+    ]
+    finalized = evaluation_service._finalize_evaluation(
+        {
+            "improvements": [{"issue": "Too brief", "quote": "I think clarity matters."}],
+            "transcript_analysis": [
+                {
+                    "label": "Strong example",
+                    "category": "strength",
+                    "quote": "For example, testing helps.",
+                    "note": "Concrete.",
+                }
+            ],
+            "suggested_framework": "PREP",
+            "framework_advice": "Unused",
+        },
+        word_timings,
+    )
+    assert "suggested_framework" not in finalized
+    assert "framework_advice" not in finalized
+    assert finalized["improvements"][0]["start"] == 0.2
+    assert finalized["improvements"][0]["end"] == 1.5
+    assert finalized["transcript_analysis"][0]["start"] == 2.0
+    assert finalized["transcript_analysis"][0]["end"] == 3.4
+
+
+@pytest.mark.asyncio
+async def test_topic_generation_openai_sdk_mock():
+    mock_resp = MagicMock()
+    mock_resp.output_text = (
+        '{"category": "Storytelling", "title": "Turning Point", '
+        '"prompt": "Recount a quiet decision that reshaped your year.", '
+        '"suggested_framework": "STAR Method"}'
+    )
+
+    with patch("services.topic.AsyncOpenAI") as mock_oai_cls:
+        mock_oai_client = MagicMock()
+        mock_oai_client.responses.create = AsyncMock(return_value=mock_resp)
+        mock_oai_cls.return_value = mock_oai_client
+        with patch("services.topic.settings.OPENAI_API_KEY", "fake_key"):
+            with SessionLocal() as db:
+                topic = await topic_service.generate_ai_topic(
+                    user_id="sdk_topic_user",
+                    db=db,
+                    preferred_category="Storytelling",
+                    preferred_difficulty="Intermediate",
+                    preferred_framework="SCQA",
+                )
+                assert topic.id is not None
+                assert topic.category == "Storytelling"
+                assert topic.title == "Turning Point"
+                assert topic.difficulty == "Intermediate"
+                assert topic.suggested_framework == "SCQA (Situation, Complication, Question, Answer)"
+                assert topic.is_active is False
+                _, kwargs = mock_oai_client.responses.create.call_args
+                assert kwargs["text"] == {"format": {"type": "json_object"}}
+                assert "temperature" not in kwargs
+                assert "json" in kwargs["input"].lower()
+                assert "Articulation Topic Architect" in kwargs["instructions"]
+                assert "Preferred Category: Storytelling" in kwargs["input"]
+                assert "Preferred Framework: SCQA (Situation, Complication, Question, Answer)" in kwargs["input"]
+
+
+@pytest.mark.asyncio
+async def test_topic_generation_fallback_without_key():
+    with patch("services.topic.settings.OPENAI_API_KEY", None):
+        with SessionLocal() as db:
+            topic = await topic_service.generate_ai_topic(
+                user_id="fallback_topic_user",
+                db=db,
+                preferred_category=None,
+                preferred_difficulty="Beginner",
+                preferred_framework="Pyramid Principle",
+            )
+            assert topic.id is not None
+            assert topic.difficulty == "Beginner"
+            assert topic.suggested_framework == "Pyramid Principle (Core Recommendation, 3 Pillars, Evidence)"
+            assert topic.is_active is False
+            assert topic.prompt
 

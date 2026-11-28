@@ -12,7 +12,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import Svg, { Path, G } from 'react-native-svg';
-import { Colors, Spacing, Typography, MinTouchTarget } from '@/constants/theme';
+import { Colors, Fonts, Spacing, Typography, MinTouchTarget } from '@/constants/theme';
 import { useAuth } from '@/context/auth-context';
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
@@ -182,10 +182,10 @@ const styles = StyleSheet.create({
     elevation: 0,
   },
   wordmark: {
-    fontSize: 36,
-    fontWeight: '800',
+    fontFamily: Fonts.display,
+    fontSize: 40,
     color: Colors.dark.text,
-    letterSpacing: 8,
+    letterSpacing: 3,
     includeFontPadding: false,
   },
   tagline: {
@@ -220,7 +220,7 @@ const styles = StyleSheet.create({
   googleButtonLabel: {
     ...Typography.titleSmall,
     color: Colors.dark.background,
-    fontWeight: '700',
+    fontFamily: Fonts.sansBold,
   },
   legal: {
     ...Typography.bodySmall,
@@ -230,6 +230,6 @@ const styles = StyleSheet.create({
   },
   legalAccent: {
     color: Colors.dark.accent,
-    fontWeight: '600',
+    fontFamily: Fonts.sansSemiBold,
   },
 });

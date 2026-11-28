@@ -11,15 +11,16 @@ Score each of the 7 dimensions from 0 to 100:
 7. Confidence and delivery (pace, steadiness, vocal dynamic)
 
 Provide concrete, actionable feedback:
+- Overall grade message (1 crisp sentence summarizing overall delivery and structure for this speech)
 - What you did well (3 crisp points)
-- Areas to improve (3 crisp points)
-- Suggested improvement framework (e.g. PREP: Point, Reason, Example, Point)
-- Actionable advice applying that framework to this speech
+- Areas to improve (3 crisp points, each pinpointing the mistake AND quoting the exact line or phrase from the transcript where the mistake is sourced)
+- Transcript Analysis: 3 to 5 notable segments from the transcript in chronological order highlighting both strong moments (e.g. "Opening — clear", "Strong example") and weak moments (e.g. "Vague explanation", "Repeated idea", "Filler cluster"). Each item must quote the verbatim line/excerpt from the transcript and provide a concise coaching note or concrete suggestion (optional for clearly strong openings).
 - Brief comparison to previous performance if previous data is provided.
 
 Return STRICT JSON format:
 {
   "overall_score": 82,
+  "overall_message": "Clear opening and strong reasoning, with minor filler words softening your transitions.",
   "clarity_score": 85,
   "structure_score": 78,
   "fluency_score": 80,
@@ -28,8 +29,25 @@ Return STRICT JSON format:
   "relevance_score": 92,
   "confidence_score": 76,
   "strengths": ["...", "...", "..."],
-  "improvements": ["...", "...", "..."],
-  "suggested_framework": "PREP Framework",
-  "framework_advice": "...",
+  "improvements": [
+    {
+      "issue": "...",
+      "quote": "Exact verbatim line from the transcript where this mistake occurred."
+    }
+  ],
+  "transcript_analysis": [
+    {
+      "label": "Opening — clear",
+      "category": "strength",
+      "quote": "Exact verbatim line from the transcript.",
+      "note": ""
+    },
+    {
+      "label": "Vague explanation",
+      "category": "improve",
+      "quote": "Exact verbatim line from the transcript.",
+      "note": "Suggestion: Replace abstract phrases with a concrete action, outcome, or example."
+    }
+  ],
   "comparison_to_previous": "..."
 }

@@ -9,103 +9,109 @@ import {
   RefreshControl,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import {
   LayoutDashboard,
   Flame,
   Mic,
-  Sparkles,
-  Clock,
   Target,
-  ChevronRight,
-  ArrowUpRight,
-  ArrowDownRight,
-  AlertCircle,
   ArrowRight,
+  RefreshCw,
+  Star,
+  Gauge,
+  AlertCircle,
 } from 'lucide-react-native';
 import {
   Colors,
+  Fonts,
   Spacing,
   Typography,
   MinTouchTarget,
   MaxContentWidth,
-  BottomTabInset,
 } from '@/constants/theme';
+import { SidebarMenuButton } from '@/components/AppSidebar';
+import { MetricChartCard } from '@/components/MetricChartCard';
+import { DimensionRadarCard } from '@/components/DimensionRadarCard';
 import { sessionsService } from '@/services/api';
-import { UserHistory, PracticeSession } from '@/types';
+import { UserHistory, UserMetrics } from '@/types';
 import { getOrCreateUserId } from '@/services/supabase';
+import { formatDuration } from '@/utils/format';
 
-function getScoreColor(score: number): string {
-  if (score >= 80) return Colors.dark.success;
-  if (score >= 65) return Colors.dark.accent;
-  if (score >= 50) return Colors.dark.warning;
-  return Colors.dark.danger;
-}
+type RangeKey = '7d' | '30d' | 'all';
 
-function getRankTier(score: number): { label: string; color: string } {
-  if (score >= 85) return { label: 'Mastery', color: Colors.dark.success };
-  if (score >= 75) return { label: 'Proficient', color: Colors.dark.accent };
-  if (score >= 60) return { label: 'Developing', color: Colors.dark.warning };
-  if (score > 0) return { label: 'Foundational', color: Colors.dark.danger };
-  return { label: 'Unranked', color: Colors.dark.textMuted };
-}
-
-function formatDuration(seconds: number): string {
-  if (!seconds || seconds <= 0) return '0s';
-  if (seconds < 60) return `${Math.round(seconds)}s`;
-  const mins = Math.floor(seconds / 60);
-  const remainingSecs = Math.round(seconds % 60);
-  return remainingSecs > 0 ? `${mins}m ${remainingSecs}s` : `${mins}m`;
-}
+const RANGE_OPTIONS: { key: RangeKey; label: string; days: number | null }[] = [
+  { key: '7d', label: '7d', days: 7 },
+  { key: '30d', label: '30d', days: 30 },
+  { key: 'all', label: 'All', days: null },
+];
 
 export default function HistoryScreen() {
   const [history, setHistory] = useState<UserHistory | null>(null);
+  const [metrics, setMetrics] = useState<UserMetrics | null>(null);
+  const [selectedRange, setSelectedRange] = useState<RangeKey>('30d');
   const [loading, setLoading] = useState(true);
+  const [metricsLoading, setMetricsLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState(false);
 
-  const loadHistory = useCallback(async () => {
-    try {
-      const uid = await getOrCreateUserId();
-      const res = await sessionsService.getUserHistory(uid);
-      setHistory(res);
-    } catch (err) {
-      console.error('Failed to load history:', err);
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, []);
+  const rangeDays = useMemo(
+    () => RANGE_OPTIONS.find((r) => r.key === selectedRange)?.days ?? 30,
+    [selectedRange]
+  );
+
+  const loadDashboard = useCallback(
+    async (silent = false, daysOverride?: number | null) => {
+      const targetDays = daysOverride !== undefined ? daysOverride : rangeDays;
+      try {
+        if (!silent) setLoadError(false);
+        const uid = await getOrCreateUserId();
+        const [histRes, metricsRes] = await Promise.all([
+          sessionsService.getUserHistory(uid),
+          sessionsService.getUserMetrics(uid, targetDays),
+        ]);
+        setHistory(histRes);
+        setMetrics(metricsRes);
+        setLoadError(false);
+      } catch (err) {
+        console.error('Failed to load dashboard:', err);
+        if (!silent) setLoadError(true);
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [rangeDays]
+  );
 
   useEffect(() => {
-    loadHistory();
-  }, [loadHistory]);
+    loadDashboard();
+  }, [loadDashboard]);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadDashboard(true);
+    }, [loadDashboard])
+  );
 
   const onRefresh = () => {
     setRefreshing(true);
-    loadHistory();
+    loadDashboard();
   };
 
-  const overallScore = useMemo(() => {
-    if (!history) return 0;
-    if (history.dimension_progression.length > 0) {
-      const sum = history.dimension_progression.reduce(
-        (acc, d) => acc + d.current_average,
-        0
-      );
-      return Math.round(sum / history.dimension_progression.length);
+  const handleRangeChange = async (option: (typeof RANGE_OPTIONS)[number]) => {
+    if (option.key === selectedRange) return;
+    setSelectedRange(option.key);
+    setMetricsLoading(true);
+    try {
+      const uid = await getOrCreateUserId();
+      const metricsRes = await sessionsService.getUserMetrics(uid, option.days);
+      setMetrics(metricsRes);
+    } catch (err) {
+      console.error('Failed to load range metrics:', err);
+    } finally {
+      setMetricsLoading(false);
     }
-    if (history.recent_sessions.length > 0) {
-      const evaluated = history.recent_sessions.filter((s) => s.evaluation?.overall_score);
-      if (evaluated.length > 0) {
-        const sum = evaluated.reduce(
-          (acc, s) => acc + (s.evaluation?.overall_score || 0),
-          0
-        );
-        return Math.round(sum / evaluated.length);
-      }
-    }
-    return 0;
-  }, [history]);
+  };
 
   const totalSpeakingSeconds = useMemo(() => {
     if (!history?.recent_sessions) return 0;
@@ -123,7 +129,26 @@ export default function HistoryScreen() {
     return Math.round((total / evaluated.length) * 10) / 10;
   }, [history]);
 
-  const rankTier = getRankTier(overallScore);
+  const practiceMinutesSeries = useMemo(
+    () => (metrics?.practice_minutes || []).map((p) => ({ date: p.date, value: p.minutes })),
+    [metrics]
+  );
+  const wpmSeries = useMemo(
+    () => (metrics?.trends || []).map((t) => ({ date: t.date, value: t.words_per_minute })),
+    [metrics]
+  );
+  const overallScoreSeries = useMemo(
+    () => (metrics?.trends || []).map((t) => ({ date: t.date, value: t.overall_score })),
+    [metrics]
+  );
+  const clarityScoreSeries = useMemo(
+    () => (metrics?.trends || []).map((t) => ({ date: t.date, value: t.clarity_score })),
+    [metrics]
+  );
+  const fillerWordsSeries = useMemo(
+    () => (metrics?.trends || []).map((t) => ({ date: t.date, value: t.filler_words })),
+    [metrics]
+  );
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
@@ -141,13 +166,18 @@ export default function HistoryScreen() {
       >
         {/* Dashboard Top Header */}
         <View style={styles.header}>
-          <View style={styles.headerLeft}>
-            <Text style={styles.headerTitle}>Dashboard</Text>
-            <Text style={styles.headerSubtitle}>Articulation intelligence & speech progression</Text>
+          <View style={styles.headerLeftGroup}>
+            <SidebarMenuButton />
+            <View style={styles.headerLeft}>
+              <Text style={styles.headerTitle}>Dashboard</Text>
+              <Text style={styles.headerSubtitle} numberOfLines={1}>
+                Speech progression & dimension trends
+              </Text>
+            </View>
           </View>
           {history && history.streak_days > 0 && (
             <View style={styles.streakBadge}>
-              <Flame size={15} color="#f59e0b" />
+              <Flame size={14} color={Colors.dark.warning} />
               <Text style={styles.streakBadgeText}>{history.streak_days}d streak</Text>
             </View>
           )}
@@ -156,18 +186,35 @@ export default function HistoryScreen() {
         {loading && !refreshing ? (
           <View style={styles.loaderContainer}>
             <ActivityIndicator size="large" color={Colors.dark.accent} />
-            <Text style={styles.loaderText}>Synthesizing speech history & acoustic benchmarks...</Text>
+            <Text style={styles.loaderText}>Loading dashboard...</Text>
+          </View>
+        ) : loadError && !history ? (
+          <View style={styles.emptyStateCard}>
+            <Text style={styles.emptyStateTitle}>Could not load dashboard</Text>
+            <Text style={styles.emptyStateDesc}>
+              Check your connection and try again.
+            </Text>
+            <TouchableOpacity
+              style={styles.emptyStateButton}
+              activeOpacity={0.8}
+              onPress={() => {
+                setLoading(true);
+                loadDashboard();
+              }}
+            >
+              <RefreshCw size={16} color={Colors.dark.primaryInverse} />
+              <Text style={styles.emptyStateButtonText}>Retry</Text>
+            </TouchableOpacity>
           </View>
         ) : history ? (
           history.total_sessions === 0 ? (
-            /* Empty State for brand new users */
             <View style={styles.emptyStateCard}>
               <View style={styles.emptyIconCircle}>
-                <LayoutDashboard size={28} color={Colors.dark.accent} />
+                <LayoutDashboard size={26} color={Colors.dark.accent} />
               </View>
               <Text style={styles.emptyStateTitle}>No Practice Sessions Yet</Text>
               <Text style={styles.emptyStateDesc}>
-                Complete your first 60-second speech challenge to baseline your fluency, filler word habits, and articulation growth.
+                Complete your first 60-second speech challenge to baseline your fluency, filler habits, and articulation score.
               </Text>
               <TouchableOpacity
                 style={styles.emptyStateButton}
@@ -175,78 +222,42 @@ export default function HistoryScreen() {
                 onPress={() => router.push('/(tabs)')}
               >
                 <Mic size={18} color={Colors.dark.primaryInverse} />
-                <Text style={styles.emptyStateButtonText}>Start First Challenge</Text>
+                <Text style={styles.emptyStateButtonText}>Start First Exercise</Text>
               </TouchableOpacity>
             </View>
           ) : (
             <>
-              {/* SECTION 1: Overall Articulation Hero KPI Card */}
-              <View style={styles.heroCard}>
-                <View style={styles.heroTopRow}>
-                  <View>
-                    <Text style={styles.heroLabel}>ARTICULATION INDEX</Text>
-                    <View style={styles.heroScoreRow}>
-                      <Text style={styles.heroScoreText}>{overallScore}</Text>
-                      <Text style={styles.heroScoreMax}>/100</Text>
-                    </View>
-                  </View>
-
-                  <View style={styles.heroTierContainer}>
-                    <View
-                      style={[
-                        styles.heroTierBadge,
-                        { borderColor: rankTier.color, backgroundColor: `${rankTier.color}15` },
-                      ]}
-                    >
-                      <Text style={[styles.heroTierText, { color: rankTier.color }]}>
-                        {rankTier.label}
-                      </Text>
-                    </View>
-                    <Text style={styles.heroTierSub}>Rolling composite</Text>
-                  </View>
+              {/* Summary Stat Cards */}
+              <View style={styles.vitalsRow}>
+                <View style={[styles.vitalCard, styles.vitalCardSessions]}>
+                  <View style={[styles.vitalAccentBar, { backgroundColor: Colors.dark.accent }]} />
+                  <Text style={[styles.vitalValue, { color: Colors.dark.accent }]}>
+                    {history.total_sessions}
+                  </Text>
+                  <Text style={styles.vitalLabel}>Sessions</Text>
                 </View>
-
-                {/* Vitals Divider */}
-                <View style={styles.heroDivider} />
-
-                {/* Vitals Row */}
-                <View style={styles.vitalsGrid}>
-                  <View style={styles.vitalItem}>
-                    <View style={styles.vitalIconWrap}>
-                      <Target size={14} color={Colors.dark.accent} />
-                    </View>
-                    <Text style={styles.vitalValue}>{history.total_sessions}</Text>
-                    <Text style={styles.vitalLabel}>Sessions</Text>
-                  </View>
-
-                  <View style={styles.vitalItem}>
-                    <View style={styles.vitalIconWrap}>
-                      <AlertCircle size={14} color={Colors.dark.warning} />
-                    </View>
-                    <Text style={styles.vitalValue}>{avgFillers}</Text>
-                    <Text style={styles.vitalLabel}>Avg Fillers</Text>
-                  </View>
-
-                  <View style={styles.vitalItem}>
-                    <View style={styles.vitalIconWrap}>
-                      <Clock size={14} color={Colors.dark.success} />
-                    </View>
-                    <Text style={styles.vitalValue}>{formatDuration(totalSpeakingSeconds)}</Text>
-                    <Text style={styles.vitalLabel}>Spoken Time</Text>
-                  </View>
+                <View style={[styles.vitalCard, styles.vitalCardFillers]}>
+                  <View style={[styles.vitalAccentBar, { backgroundColor: '#f97316' }]} />
+                  <Text style={[styles.vitalValue, { color: '#f97316' }]}>{avgFillers}</Text>
+                  <Text style={styles.vitalLabel}>Avg Fillers</Text>
+                </View>
+                <View style={[styles.vitalCard, styles.vitalCardTime]}>
+                  <View style={[styles.vitalAccentBar, { backgroundColor: Colors.dark.success }]} />
+                  <Text style={[styles.vitalValue, { color: Colors.dark.success }]}>
+                    {formatDuration(totalSpeakingSeconds)}
+                  </Text>
+                  <Text style={styles.vitalLabel}>Spoken Time</Text>
                 </View>
               </View>
 
-              {/* SECTION 2: Coaching Focus & Patterns */}
+              {/* Coaching Focus & Patterns */}
               {history.persistent_weaknesses.length > 0 && (
                 <View style={styles.coachingCard}>
                   <View style={styles.coachingHeader}>
-                    <View style={styles.coachingIconCircle}>
-                      <Sparkles size={16} color={Colors.dark.accent} />
-                    </View>
+                    <Target size={18} color={Colors.dark.accent} />
                     <View style={styles.coachingTitleGroup}>
                       <Text style={styles.coachingTitle}>Diagnostic Focus</Text>
-                      <Text style={styles.coachingSub}>AI identified patterns from acoustic and structural analysis</Text>
+                      <Text style={styles.coachingSub}>Recurring patterns across your sessions</Text>
                     </View>
                   </View>
 
@@ -264,197 +275,107 @@ export default function HistoryScreen() {
                     activeOpacity={0.8}
                     onPress={() => router.push('/(tabs)')}
                   >
-                    <Text style={styles.coachingActionText}>Practice Targeted Challenge</Text>
-                    <ArrowRight size={15} color={Colors.dark.accent} />
+                    <Text style={styles.coachingActionText}>Practice an Exercise</Text>
+                    <ArrowRight size={16} color={Colors.dark.accent} />
                   </TouchableOpacity>
                 </View>
               )}
 
-              {/* SECTION 3: 7-Dimension Progression Breakdown */}
+              {/* Charts Section */}
               <View style={styles.sectionContainer}>
-                <View style={styles.sectionHeader}>
-                  <Text style={styles.sectionTitle}>Dimension Breakdown</Text>
-                  <Text style={styles.sectionBadge}>
-                    {history.dimension_progression.length} Pillars
-                  </Text>
-                </View>
-                <Text style={styles.sectionSub}>
-                  Initial baseline compared to rolling practice performance
-                </Text>
-
-                {history.dimension_progression.length === 0 ? (
-                  <View style={styles.dimensionEmptyCard}>
-                    <Text style={styles.dimensionEmptyText}>
-                      Complete 2+ sessions to plot longitudinal growth trajectories.
-                    </Text>
-                  </View>
-                ) : (
-                  <View style={styles.dimensionCard}>
-                    {history.dimension_progression.map((dim, idx) => {
-                      const isPositive = dim.change > 0;
-                      const isNegative = dim.change < 0;
-                      const barScore = Math.min(Math.max(dim.current_average, 0), 100);
-                      const barColor = getScoreColor(dim.current_average);
-
-                      return (
-                        <View
-                          key={dim.dimension}
-                          style={[
-                            styles.dimensionRow,
-                            idx !== history.dimension_progression.length - 1 &&
-                              styles.dimensionRowBorder,
-                          ]}
-                        >
-                          <View style={styles.dimensionMetaRow}>
-                            <Text style={styles.dimensionName}>{dim.dimension}</Text>
-
-                            <View style={styles.dimensionScoreGroup}>
-                              <Text style={styles.dimensionCurrentValue}>
-                                {dim.current_average}%
-                              </Text>
-
-                              <View
-                                style={[
-                                  styles.deltaBadge,
-                                  isPositive && styles.deltaBadgePositive,
-                                  isNegative && styles.deltaBadgeNegative,
-                                ]}
-                              >
-                                {isPositive ? (
-                                  <ArrowUpRight size={12} color={Colors.dark.success} />
-                                ) : isNegative ? (
-                                  <ArrowDownRight size={12} color={Colors.dark.danger} />
-                                ) : null}
-                                <Text
-                                  style={[
-                                    styles.deltaText,
-                                    isPositive && styles.deltaTextPositive,
-                                    isNegative && styles.deltaTextNegative,
-                                  ]}
-                                >
-                                  {isPositive ? `+${dim.change}%` : `${dim.change}%`}
-                                </Text>
-                              </View>
-                            </View>
-                          </View>
-
-                          {/* Progress Track */}
-                          <View style={styles.progressTrack}>
-                            <View
-                              style={[
-                                styles.progressFill,
-                                {
-                                  width: `${barScore}%`,
-                                  backgroundColor: barColor,
-                                },
-                              ]}
-                            />
-                          </View>
-
-                          <View style={styles.dimensionFooterRow}>
-                            <Text style={styles.dimensionBaselineText}>
-                              Baseline: {dim.initial_average}%
-                            </Text>
-                            <Text style={styles.dimensionStatusText}>
-                              {dim.current_average >= 80
-                                ? 'Mastered'
-                                : dim.current_average >= 65
-                                ? 'Developing'
-                                : 'Needs Focus'}
-                            </Text>
-                          </View>
-                        </View>
-                      );
-                    })}
-                  </View>
-                )}
-              </View>
-
-              {/* SECTION 4: Recent Sessions & Replay */}
-              <View style={styles.sectionContainer}>
-                <View style={styles.sectionHeader}>
-                  <Text style={styles.sectionTitle}>Recent Sessions</Text>
-                  <Text style={styles.sectionBadge}>
-                    {history.recent_sessions.length} Recorded
-                  </Text>
-                </View>
-                <Text style={styles.sectionSub}>
-                  Detailed evaluations, filler breakdowns and playback
-                </Text>
-
-                {history.recent_sessions.length === 0 ? (
-                  <View style={styles.emptySessionsCard}>
-                    <Text style={styles.emptySessionsText}>No completed recordings found.</Text>
-                  </View>
-                ) : (
-                  <View style={styles.sessionsList}>
-                    {history.recent_sessions.map((sess) => {
-                      const score = sess.evaluation?.overall_score || 0;
-                      const dateFormatted = new Date(sess.created_at).toLocaleDateString(undefined, {
-                        month: 'short',
-                        day: 'numeric',
-                      });
-                      const categoryLabel = (sess.topic?.category || 'Practice').toUpperCase();
-
+                <View style={styles.trendsHeader}>
+                  <Text style={styles.sectionTitle}>Performance Trends</Text>
+                  <View style={styles.rangePill}>
+                    {RANGE_OPTIONS.map((option) => {
+                      const active = selectedRange === option.key;
                       return (
                         <TouchableOpacity
-                          key={sess.id}
-                          style={styles.sessionCard}
-                          activeOpacity={0.7}
-                          onPress={() =>
-                            router.push({
-                              pathname: '/evaluation/[sessionId]',
-                              params: { sessionId: sess.id },
-                            })
-                          }
+                          key={option.key}
+                          activeOpacity={0.8}
+                          onPress={() => handleRangeChange(option)}
+                          hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
+                          style={[
+                            styles.rangeButton,
+                            active && styles.rangeButtonActive,
+                          ]}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: active }}
+                          accessibilityLabel={`Show ${option.label} trends`}
                         >
-                          <View style={styles.sessionLeft}>
-                            <View style={styles.sessionTagRow}>
-                              <Text style={styles.sessionCategoryTag}>{categoryLabel}</Text>
-                              <Text style={styles.sessionDateTag}>• {dateFormatted}</Text>
-                            </View>
-
-                            <Text style={styles.sessionTitle} numberOfLines={1}>
-                              {sess.topic?.title || 'Daily Articulation Session'}
-                            </Text>
-
-                            <View style={styles.sessionDetailsRow}>
-                              <Text style={styles.sessionDetailText}>
-                                {sess.duration_seconds.toFixed(0)}s audio
-                              </Text>
-                              <Text style={styles.sessionDetailBullet}>•</Text>
-                              <Text style={styles.sessionDetailText}>
-                                {sess.evaluation?.filler_words_count || 0} fillers
-                              </Text>
-                            </View>
-                          </View>
-
-                          <View style={styles.sessionRight}>
-                            {score > 0 && (
-                              <View
-                                style={[
-                                  styles.sessionScoreBadge,
-                                  {
-                                    borderColor: getScoreColor(score),
-                                  },
-                                ]}
-                              >
-                                <Text
-                                  style={[
-                                    styles.sessionScoreText,
-                                    { color: getScoreColor(score) },
-                                  ]}
-                                >
-                                  {score}
-                                </Text>
-                              </View>
-                            )}
-                            <ChevronRight size={18} color={Colors.dark.textSecondary} />
-                          </View>
+                          <Text
+                            style={[
+                              styles.rangeButtonText,
+                              active && styles.rangeButtonTextActive,
+                            ]}
+                          >
+                            {option.label}
+                          </Text>
                         </TouchableOpacity>
                       );
                     })}
                   </View>
+                </View>
+
+                <View style={[styles.chartsStack, metricsLoading && styles.chartsLoading]}>
+                  <MetricChartCard
+                    title="Practice Minutes"
+                    variant="bar"
+                    color={Colors.dark.accent}
+                    data={practiceMinutesSeries}
+                    ySuffix="m"
+                    formatValue={(v) => `${v}m`}
+                    emptyMessage="No practice minutes logged in this range."
+                  />
+                  <MetricChartCard
+                    title="Words Per Minute"
+                    variant="line"
+                    color={Colors.dark.accent}
+                    data={wpmSeries}
+                    formatValue={(v) => `${Math.round(v)} WPM`}
+                    emptyMessage="No speaking pace evaluations in this range."
+                  />
+                  <MetricChartCard
+                    title="Overall Score"
+                    icon={<Star size={16} color={Colors.dark.warning} />}
+                    variant="line"
+                    color={Colors.dark.warning}
+                    data={overallScoreSeries}
+                    fixedMax={100}
+                    formatValue={(v) => `${Math.round(v)} / 100`}
+                    emptyMessage="No evaluated sessions in this range."
+                  />
+                  <MetricChartCard
+                    title="Clarity Score"
+                    icon={<Gauge size={16} color={Colors.dark.success} />}
+                    variant="line"
+                    color={Colors.dark.success}
+                    data={clarityScoreSeries}
+                    fixedMax={100}
+                    formatValue={(v) => `${Math.round(v)} / 100`}
+                    emptyMessage="No clarity evaluations in this range."
+                  />
+                  <MetricChartCard
+                    title="Filler Words"
+                    icon={<AlertCircle size={16} color="#f97316" />}
+                    variant="line"
+                    color="#f97316"
+                    data={fillerWordsSeries}
+                    formatValue={(v) => `${v} ${v === 1 ? 'filler' : 'fillers'}`}
+                    emptyMessage="No filler word data in this range."
+                  />
+                </View>
+              </View>
+
+              {/* 7-Dimension Progression Breakdown */}
+              <View style={styles.sectionContainer}>
+                {history.dimension_progression.length === 0 ? (
+                  <View style={styles.dimensionEmptyCard}>
+                    <Text style={styles.dimensionEmptyText}>
+                      Complete 2+ sessions to track dimension progression.
+                    </Text>
+                  </View>
+                ) : (
+                  <DimensionRadarCard dimensions={history.dimension_progression} />
                 )}
               </View>
             </>
@@ -475,7 +396,7 @@ const styles = StyleSheet.create({
   },
   content: {
     padding: Spacing.four,
-    paddingBottom: BottomTabInset + Spacing.eight,
+    paddingBottom: Spacing.eight,
     maxWidth: MaxContentWidth,
     alignSelf: 'center',
     width: '100%',
@@ -483,13 +404,19 @@ const styles = StyleSheet.create({
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     marginBottom: Spacing.five,
     paddingTop: Spacing.two,
+    gap: Spacing.two,
+  },
+  headerLeftGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.three,
+    flex: 1,
   },
   headerLeft: {
     flex: 1,
-    paddingRight: Spacing.three,
   },
   headerTitle: {
     ...Typography.titleLarge,
@@ -503,32 +430,32 @@ const styles = StyleSheet.create({
   streakBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    backgroundColor: 'rgba(245, 158, 11, 0.12)',
+    gap: 5,
+    backgroundColor: Colors.dark.surface,
     paddingHorizontal: Spacing.three,
     paddingVertical: 6,
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: 'rgba(245, 158, 11, 0.3)',
+    borderColor: Colors.dark.border,
   },
   streakBadgeText: {
-    ...Typography.labelSmall,
-    color: '#f59e0b',
-    fontWeight: '700',
-    fontSize: 11,
+    ...Typography.bodySmall,
+    color: Colors.dark.warning,
+    fontFamily: Fonts.sansBold,
+    fontVariant: ['tabular-nums'],
   },
   loaderContainer: {
     paddingVertical: Spacing.nine,
     alignItems: 'center',
   },
   loaderText: {
-    ...Typography.bodySmall,
+    ...Typography.bodyMedium,
     color: Colors.dark.textSecondary,
     marginTop: Spacing.three,
     textAlign: 'center',
   },
 
-  /* Empty State */
+  /* Empty & Error States */
   emptyStateCard: {
     backgroundColor: Colors.dark.surface,
     borderRadius: 20,
@@ -539,10 +466,10 @@ const styles = StyleSheet.create({
     marginTop: Spacing.four,
   },
   emptyIconCircle: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    backgroundColor: 'rgba(56, 189, 248, 0.12)',
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: Colors.dark.surfaceElevated,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: Spacing.four,
@@ -556,7 +483,6 @@ const styles = StyleSheet.create({
     ...Typography.bodyMedium,
     color: Colors.dark.textSecondary,
     textAlign: 'center',
-    lineHeight: 20,
     marginBottom: Spacing.six,
   },
   emptyStateButton: {
@@ -571,106 +497,104 @@ const styles = StyleSheet.create({
   emptyStateButtonText: {
     ...Typography.labelLarge,
     color: Colors.dark.primaryInverse,
-    fontWeight: '700',
+    fontFamily: Fonts.sansBold,
   },
 
-  /* Hero Card */
-  heroCard: {
+  /* Stat Cards + Charts */
+  trendsHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: Spacing.two,
+    marginBottom: Spacing.three,
+  },
+  rangePill: {
+    flexDirection: 'row',
     backgroundColor: Colors.dark.surface,
-    borderRadius: 20,
+    borderRadius: 12,
     borderWidth: 1,
     borderColor: Colors.dark.border,
-    padding: Spacing.five,
-    marginBottom: Spacing.four,
+    padding: 3,
+    gap: 2,
   },
-  heroTopRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-  },
-  heroLabel: {
-    ...Typography.labelSmall,
-    color: Colors.dark.textMuted,
-    letterSpacing: 0.8,
-  },
-  heroScoreRow: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    marginTop: 2,
-  },
-  heroScoreText: {
-    ...Typography.display,
-    fontSize: 40,
-    lineHeight: 46,
-    color: Colors.dark.text,
-    fontVariant: ['tabular-nums'],
-  },
-  heroScoreMax: {
-    ...Typography.bodyMedium,
-    color: Colors.dark.textMuted,
-    marginLeft: 4,
-  },
-  heroTierContainer: {
-    alignItems: 'flex-end',
-  },
-  heroTierBadge: {
+  rangeButton: {
+    minWidth: 40,
+    minHeight: 34,
     paddingHorizontal: Spacing.three,
-    paddingVertical: 5,
-    borderRadius: 16,
-    borderWidth: 1,
-  },
-  heroTierText: {
-    ...Typography.labelSmall,
-    fontWeight: '700',
-    fontSize: 11,
-  },
-  heroTierSub: {
-    ...Typography.bodySmall,
-    color: Colors.dark.textMuted,
-    fontSize: 11,
-    marginTop: 4,
-  },
-  heroDivider: {
-    height: 1,
-    backgroundColor: Colors.dark.border,
-    marginVertical: Spacing.four,
-  },
-  vitalsGrid: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-  },
-  vitalItem: {
-    flex: 1,
-    alignItems: 'center',
-    gap: 3,
-  },
-  vitalIconWrap: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    backgroundColor: Colors.dark.surfaceElevated,
+    borderRadius: 9,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 2,
+  },
+  rangeButtonActive: {
+    backgroundColor: Colors.dark.surfaceElevated,
+  },
+  rangeButtonText: {
+    ...Typography.bodySmall,
+    fontFamily: Fonts.sansSemiBold,
+    color: Colors.dark.textSecondary,
+  },
+  rangeButtonTextActive: {
+    color: Colors.dark.text,
+  },
+  chartsStack: {
+    gap: Spacing.three,
+  },
+  chartsLoading: {
+    opacity: 0.65,
+  },
+  vitalsRow: {
+    flexDirection: 'row',
+    gap: Spacing.two,
+    marginBottom: Spacing.four,
+  },
+  vitalCard: {
+    flex: 1,
+    backgroundColor: Colors.dark.surface,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: Colors.dark.border,
+    paddingTop: 0,
+    paddingBottom: Spacing.three,
+    paddingHorizontal: Spacing.two,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 3,
+    overflow: 'hidden',
+  },
+  vitalCardSessions: {
+    borderColor: `${Colors.dark.accent}44`,
+  },
+  vitalCardFillers: {
+    borderColor: 'rgba(249,115,22,0.3)',
+  },
+  vitalCardTime: {
+    borderColor: `${Colors.dark.success}44`,
+  },
+  vitalAccentBar: {
+    width: '100%',
+    height: 3,
+    borderRadius: 0,
+    marginBottom: Spacing.two + 2,
   },
   vitalValue: {
-    ...Typography.titleSmall,
-    color: Colors.dark.text,
+    fontFamily: Fonts.sansBold,
+    fontSize: 20,
+    lineHeight: 26,
     fontVariant: ['tabular-nums'],
   },
   vitalLabel: {
-    ...Typography.labelSmall,
-    color: Colors.dark.textMuted,
-    fontSize: 10,
+    ...Typography.bodySmall,
+    color: Colors.dark.textSecondary,
+    textAlign: 'center',
   },
 
   /* Coaching Focus Card */
   coachingCard: {
-    backgroundColor: 'rgba(56, 189, 248, 0.05)',
+    backgroundColor: Colors.dark.surface,
     borderRadius: 18,
     borderWidth: 1,
-    borderColor: 'rgba(56, 189, 248, 0.2)',
-    padding: Spacing.four + 2,
+    borderColor: Colors.dark.border,
+    padding: Spacing.five,
     marginBottom: Spacing.five,
   },
   coachingHeader: {
@@ -678,14 +602,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.three,
     marginBottom: Spacing.three,
-  },
-  coachingIconCircle: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: 'rgba(56, 189, 248, 0.15)',
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   coachingTitleGroup: {
     flex: 1,
@@ -697,7 +613,6 @@ const styles = StyleSheet.create({
   coachingSub: {
     ...Typography.bodySmall,
     color: Colors.dark.textSecondary,
-    fontSize: 11,
     marginTop: 1,
   },
   coachingList: {
@@ -707,72 +622,46 @@ const styles = StyleSheet.create({
   coachingItem: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    gap: 8,
+    gap: Spacing.two,
   },
   coachingDot: {
     width: 5,
     height: 5,
     borderRadius: 2.5,
     backgroundColor: Colors.dark.accent,
-    marginTop: 7,
+    marginTop: 8,
   },
   coachingItemText: {
     ...Typography.bodyMedium,
     color: Colors.dark.textSecondary,
     flex: 1,
-    lineHeight: 20,
   },
   coachingActionButton: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: 'rgba(56, 189, 248, 0.1)',
+    backgroundColor: Colors.dark.surfaceElevated,
     borderRadius: 12,
     paddingHorizontal: Spacing.four,
     height: MinTouchTarget,
     borderWidth: 1,
-    borderColor: 'rgba(56, 189, 248, 0.25)',
+    borderColor: Colors.dark.borderLight,
   },
   coachingActionText: {
     ...Typography.labelLarge,
     color: Colors.dark.accent,
-    fontWeight: '600',
   },
 
   /* Sections General */
   sectionContainer: {
     marginBottom: Spacing.five,
   },
-  sectionHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
   sectionTitle: {
-    ...Typography.titleSmall,
+    ...Typography.titleMedium,
     color: Colors.dark.text,
-  },
-  sectionBadge: {
-    ...Typography.labelSmall,
-    color: Colors.dark.textMuted,
-    fontSize: 11,
-  },
-  sectionSub: {
-    ...Typography.bodySmall,
-    color: Colors.dark.textSecondary,
-    marginTop: 2,
-    marginBottom: Spacing.three,
   },
 
   /* Dimension Breakdown */
-  dimensionCard: {
-    backgroundColor: Colors.dark.surface,
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: Colors.dark.border,
-    paddingHorizontal: Spacing.four,
-    paddingVertical: Spacing.two,
-  },
   dimensionEmptyCard: {
     backgroundColor: Colors.dark.surface,
     padding: Spacing.five,
@@ -782,174 +671,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   dimensionEmptyText: {
-    ...Typography.bodySmall,
-    color: Colors.dark.textMuted,
+    ...Typography.bodyMedium,
+    color: Colors.dark.textSecondary,
     textAlign: 'center',
-  },
-  dimensionRow: {
-    paddingVertical: Spacing.three + 2,
-  },
-  dimensionRowBorder: {
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.dark.border,
-  },
-  dimensionMetaRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
-  dimensionName: {
-    ...Typography.bodyMedium,
-    fontWeight: '600',
-    color: Colors.dark.text,
-  },
-  dimensionScoreGroup: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.two,
-  },
-  dimensionCurrentValue: {
-    ...Typography.bodyMedium,
-    fontWeight: '700',
-    color: Colors.dark.text,
-    fontVariant: ['tabular-nums'],
-  },
-  deltaBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 2,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 6,
-    backgroundColor: 'rgba(148, 163, 184, 0.1)',
-  },
-  deltaBadgePositive: {
-    backgroundColor: 'rgba(16, 185, 129, 0.12)',
-  },
-  deltaBadgeNegative: {
-    backgroundColor: 'rgba(244, 63, 94, 0.12)',
-  },
-  deltaText: {
-    ...Typography.labelSmall,
-    fontSize: 10,
-    fontWeight: '700',
-    color: Colors.dark.textSecondary,
-  },
-  deltaTextPositive: {
-    color: Colors.dark.success,
-  },
-  deltaTextNegative: {
-    color: Colors.dark.danger,
-  },
-  progressTrack: {
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: Colors.dark.surfaceElevated,
-    overflow: 'hidden',
-    marginBottom: 6,
-  },
-  progressFill: {
-    height: '100%',
-    borderRadius: 3,
-  },
-  dimensionFooterRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  dimensionBaselineText: {
-    ...Typography.bodySmall,
-    fontSize: 11,
-    color: Colors.dark.textMuted,
-  },
-  dimensionStatusText: {
-    ...Typography.labelSmall,
-    fontSize: 10,
-    color: Colors.dark.textMuted,
-  },
-
-  /* Recent Sessions */
-  sessionsList: {
-    gap: Spacing.three,
-  },
-  emptySessionsCard: {
-    backgroundColor: Colors.dark.surface,
-    padding: Spacing.five,
-    borderRadius: 16,
-    alignItems: 'center',
-  },
-  emptySessionsText: {
-    ...Typography.bodySmall,
-    color: Colors.dark.textMuted,
-  },
-  sessionCard: {
-    backgroundColor: Colors.dark.surface,
-    borderRadius: 16,
-    padding: Spacing.four,
-    borderWidth: 1,
-    borderColor: Colors.dark.border,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    minHeight: MinTouchTarget,
-  },
-  sessionLeft: {
-    flex: 1,
-    paddingRight: Spacing.three,
-  },
-  sessionTagRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginBottom: 3,
-  },
-  sessionCategoryTag: {
-    ...Typography.labelSmall,
-    color: Colors.dark.accent,
-    fontSize: 9,
-    fontWeight: '700',
-  },
-  sessionDateTag: {
-    ...Typography.bodySmall,
-    color: Colors.dark.textMuted,
-    fontSize: 11,
-  },
-  sessionTitle: {
-    ...Typography.titleSmall,
-    color: Colors.dark.text,
-    fontSize: 15,
-    marginBottom: 4,
-  },
-  sessionDetailsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  sessionDetailBullet: {
-    color: Colors.dark.textMuted,
-    fontSize: 10,
-  },
-  sessionDetailText: {
-    ...Typography.bodySmall,
-    color: Colors.dark.textSecondary,
-    fontSize: 12,
-  },
-  sessionRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.two,
-  },
-  sessionScoreBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 8,
-    borderWidth: 1,
-    backgroundColor: Colors.dark.surfaceElevated,
-  },
-  sessionScoreText: {
-    ...Typography.bodySmall,
-    fontWeight: '700',
-    fontVariant: ['tabular-nums'],
   },
 });

@@ -13,10 +13,7 @@ clario/
 │   └── AGENTS.md  # ← Mobile-specific agent rules (read when working in mobile/)
 ├── server/        # Python 3.12, FastAPI, SQLAlchemy, Alembic
 │   └── AGENTS.md  # ← Server-specific agent rules (read when working in server/)
-├── supabase/
-│   └── migrations/ # SQL migrations via Supabase CLI
-├── PRODUCT.md     # Canonical product strategy, users, principles
-└── AGENTS.md      # ← You are here
+├── PRODUCT.md     # Canonical product strategy, users, 
 ```
 
 **Always read the workspace-level AGENTS.md** before touching code in that workspace. This file covers shared architecture and conventions; workspace files carry the precise build, test, and style rules.

@@ -4,6 +4,7 @@ import { BaseApiService } from './base';
 import {
   PracticeSession,
   UserHistory,
+  UserMetrics,
   UploadSpeechSessionResponse,
 } from '@/types/sessions';
 
@@ -39,6 +40,13 @@ export class SessionsService extends BaseApiService {
 
   async getUserHistory(userId: string): Promise<UserHistory> {
     return this.get<UserHistory>(`/sessions/user/${encodeURIComponent(userId)}/history`);
+  }
+
+  async getUserMetrics(userId: string, days?: number | null): Promise<UserMetrics> {
+    return this.get<UserMetrics>(
+      `/sessions/user/${encodeURIComponent(userId)}/metrics`,
+      days !== undefined && days !== null ? { days } : undefined
+    );
   }
 }
 

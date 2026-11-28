@@ -4,8 +4,8 @@ from sqlalchemy import select
 
 from db.session import get_db
 from models.topic import Topic
-from schemas.topic import TopicResponse
-from services.topic import topic_service
+from schemas.topic import GeneratePersonalizedTopicRequest, TopicResponse
+from services.topic import TOPIC_CATEGORIES, topic_service
 
 router = APIRouter(prefix="/topics", tags=["topics"])
 
@@ -29,20 +29,24 @@ def get_weakness_focused_topic(
     return topic
 
 
+@router.post("/generate", response_model=TopicResponse)
+async def generate_ai_topic(
+    req: GeneratePersonalizedTopicRequest,
+    db: Session = Depends(get_db),
+):
+    return await topic_service.generate_ai_topic(
+        user_id=req.user_id,
+        db=db,
+        preferred_category=req.preferred_category,
+        preferred_difficulty=req.preferred_difficulty,
+        preferred_framework=req.preferred_framework,
+    )
+
+
 @router.get("/categories")
 def list_categories(db: Session = Depends(get_db)):
     topic_service.seed_initial_topics(db)
-    categories = [
-        {"name": "Self-expression", "description": "Articulate personal growth, values, and core philosophies."},
-        {"name": "Critical thinking", "description": "Analyze arguments, identify nuances, and think deeply."},
-        {"name": "Problem-solving", "description": "Structure solutions, evaluate trade-offs, and address complexity."},
-        {"name": "Storytelling", "description": "Engage listeners through narrative arcs and pivotal lessons."},
-        {"name": "Professional communication", "description": "Explain technical topics clearly and persuade stakeholders."},
-        {"name": "Argumentation", "description": "Defend positions with evidence and structured counter-arguments."},
-        {"name": "General knowledge", "description": "Synthesize societal principles, history, and broad concepts."},
-        {"name": "Spontaneous thinking", "description": "Think fast on your feet when confronted with novel prompts."},
-    ]
-    return categories
+    return TOPIC_CATEGORIES
 
 
 @router.get("/{topic_id}", response_model=TopicResponse)

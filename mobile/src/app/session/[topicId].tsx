@@ -9,13 +9,21 @@ import {
   ScrollView,
 } from 'react-native';
 import { useLocalSearchParams, router } from 'expo-router';
-import { Mic, Square, Play, Pause, RotateCcw, ArrowRight, CheckCircle, Sparkles } from 'lucide-react-native';
-import { Colors, Spacing, Typography, MinTouchTarget } from '@/constants/theme';
+import { Mic, Square, RotateCcw, ArrowRight } from 'lucide-react-native';
+import { Colors, Fonts, Spacing, Typography, MinTouchTarget } from '@/constants/theme';
 import { audioService } from '@/services/audio';
 import { sessionsService, evaluationsService } from '@/services/api';
 import { getOrCreateUserId } from '@/services/supabase';
-import { LiveWaveform } from '@/components/LiveWaveform';
 import { AudioWaveform } from '@/components/AudioWaveform';
+import Svg, { Circle } from 'react-native-svg';
+import { CircularTimer } from '@/components/CircularTimer';
+import { getFrameworkReminder } from '@/constants/frameworkSteps';
+
+// SVG ring constants for the review "waveform inside ring" layout
+const RING_SIZE = 280;
+const RING_STROKE = 7;
+const RING_RADIUS = (RING_SIZE - RING_STROKE) / 2;
+const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
 type Stage = 'prep' | 'speaking' | 'review' | 'processing';
 
@@ -38,6 +46,7 @@ export default function SessionScreen() {
   const [prepTimeLeft, setPrepTimeLeft] = useState(prepLimit);
   const [speakingTimeLeft, setSpeakingTimeLeft] = useState(speakingLimit);
   const [meteringLevels, setMeteringLevels] = useState<number[]>([]);
+  const [capturedMeteringLevels, setCapturedMeteringLevels] = useState<number[]>([]);
   const [recordedUri, setRecordedUri] = useState<string | null>(null);
 
   // Playback state during review
@@ -51,6 +60,11 @@ export default function SessionScreen() {
 
   const prepIntervalRef = useRef<any>(null);
   const speakingIntervalRef = useRef<any>(null);
+
+  // Framework reminder steps & category-fit label (shown only during prep)
+  const rawFramework = Array.isArray(params.framework) ? params.framework[0] : params.framework;
+  const rawCategory = Array.isArray(params.category) ? params.category[0] : params.category;
+  const frameworkReminder = getFrameworkReminder(rawFramework, rawCategory);
 
   // Clean up audio on unmount
   useEffect(() => {
@@ -130,6 +144,7 @@ export default function SessionScreen() {
       const uri = await audioService.stopRecording();
       if (uri) {
         setRecordedUri(uri);
+        setCapturedMeteringLevels(meteringLevels.slice(-28));
         const actualDur = Math.round(audioService.getRecordedDuration());
         const fallbackDur = speakingLimit - speakingTimeLeft;
         const recordedDur = actualDur > 0 ? actualDur : fallbackDur;
@@ -156,7 +171,6 @@ export default function SessionScreen() {
       audioService.pauseSound();
       setIsPlayingReview(false);
     } else {
-      // If player already active and paused mid-way, resume directly
       if (audioService.hasPlayer() && reviewPositionSec > 0) {
         audioService.resumeSound();
         setIsPlayingReview(true);
@@ -240,12 +254,6 @@ export default function SessionScreen() {
     }
   };
 
-  const formatTimer = (seconds: number) => {
-    const m = Math.floor(seconds / 60);
-    const s = seconds % 60;
-    return `${m}:${s < 10 ? '0' : ''}${s}`;
-  };
-
   return (
     <View style={styles.container}>
       <ScrollView
@@ -269,27 +277,38 @@ export default function SessionScreen() {
             <View style={styles.promptContainer}>
               <Text style={styles.topicPrompt}>{params.prompt}</Text>
             </View>
-
-            {params.framework && (
-              <View style={styles.frameworkBar}>
-                <Sparkles size={14} color={Colors.dark.accent} />
-                <Text style={styles.frameworkText}>{params.framework}</Text>
-              </View>
-            )}
           </View>
         )}
 
         {/* STAGE 1: PREPARATION COUNTDOWN */}
         {stage === 'prep' && (
           <View style={styles.stageContainer}>
-            <View style={styles.countdownCircle}>
-              <Text style={styles.countdownNumber}>{prepTimeLeft}</Text>
-              <Text style={styles.countdownLabel}>SECONDS TO PREPARE</Text>
+            {/* Framework reminder card — shown only during prep */}
+            <View style={styles.reminderCard}>
+              <View style={styles.reminderHeader}>
+                <Text style={styles.reminderEyebrow}>Framework Guide:</Text>
+                <Text style={styles.reminderFrameworkName}>{frameworkReminder.name}</Text>
+                <Text style={styles.reminderTitle}>{frameworkReminder.headline}</Text>
+              </View>
+              {frameworkReminder.steps.map((step, idx) => (
+                <View key={idx} style={styles.reminderRow}>
+                  <View style={styles.reminderBullet}>
+                    <Text style={styles.reminderBulletText}>{idx + 1}</Text>
+                  </View>
+                  <View style={styles.reminderTextCol}>
+                    <Text style={styles.reminderLabel}>{step.label}</Text>
+                    <Text style={styles.reminderQuestion}>{step.question}</Text>
+                  </View>
+                </View>
+              ))}
             </View>
 
-            <Text style={styles.stageInstruction}>
-              Structure your main point, reason, and supporting example before you speak.
-            </Text>
+            {/* Circular countdown ring */}
+            <CircularTimer
+              phase="prep"
+              remainingSec={prepTimeLeft}
+              totalSec={prepLimit}
+            />
 
             <TouchableOpacity
               style={styles.primaryActionButton}
@@ -310,11 +329,13 @@ export default function SessionScreen() {
               <Text style={styles.recordingBannerText}>RECORDING ACTIVE</Text>
             </View>
 
-            <Text style={styles.speakingTimerText}>{formatTimer(speakingTimeLeft)}</Text>
-            <Text style={styles.speakingTimerSub}>TIME REMAINING</Text>
-
-            {/* Live Audio Amplitude Waveform */}
-            <LiveWaveform meteringLevels={meteringLevels} isRecording={true} />
+            {/* Circular ring with waveform + timer inside */}
+            <CircularTimer
+              phase="speaking"
+              remainingSec={speakingTimeLeft}
+              totalSec={speakingLimit}
+              meteringLevels={meteringLevels}
+            />
 
             <TouchableOpacity
               style={[styles.primaryActionButton, styles.stopButton]}
@@ -330,31 +351,55 @@ export default function SessionScreen() {
         {/* STAGE 3: REVIEW RECORDING */}
         {stage === 'review' && (
           <View style={styles.stageContainer}>
-            <View style={styles.reviewHeader}>
-              <CheckCircle size={22} color={Colors.dark.success} />
-              <Text style={styles.reviewTitle}>Recording Captured</Text>
-            </View>
-
+            <Text style={styles.reviewTitle}>Recording Captured</Text>
             <Text style={styles.reviewSubtitle}>
               Listen back or submit for comprehensive 7-dimension speech evaluation.
             </Text>
 
-            {/* Waveform Player */}
-            <AudioWaveform
-              currentPositionSec={reviewPositionSec}
-              totalDurationSec={reviewDurationSec}
-              isPlaying={isPlayingReview}
-              onSeek={handleReviewSeek}
-            />
+            {/* Duration ring with AudioWaveform centred inside */}
+            <View style={styles.reviewRingWrapper}>
+              <Svg width={RING_SIZE} height={RING_SIZE}>
+                {/* Track */}
+                <Circle
+                  cx={RING_SIZE / 2}
+                  cy={RING_SIZE / 2}
+                  r={RING_RADIUS}
+                  stroke={Colors.dark.surfaceHighlight}
+                  strokeWidth={RING_STROKE}
+                  fill="none"
+                />
+                {/* Progress arc — follows playback position */}
+                <Circle
+                  cx={RING_SIZE / 2}
+                  cy={RING_SIZE / 2}
+                  r={RING_RADIUS}
+                  stroke={Colors.dark.success}
+                  strokeWidth={RING_STROKE}
+                  fill="none"
+                  strokeDasharray={`${RING_CIRCUMFERENCE} ${RING_CIRCUMFERENCE}`}
+                  strokeDashoffset={
+                    reviewDurationSec > 0
+                      ? RING_CIRCUMFERENCE * (1 - reviewPositionSec / reviewDurationSec)
+                      : RING_CIRCUMFERENCE
+                  }
+                  strokeLinecap="round"
+                  rotation="-90"
+                  origin={`${RING_SIZE / 2}, ${RING_SIZE / 2}`}
+                />
+              </Svg>
 
-            {/* Play/Pause Button */}
-            <TouchableOpacity style={styles.playButton} onPress={togglePlayReview}>
-              {isPlayingReview ? (
-                <Pause size={24} color={Colors.dark.background} />
-              ) : (
-                <Play size={24} color={Colors.dark.background} />
-              )}
-            </TouchableOpacity>
+              {/* Waveform + play/pause centred inside the ring */}
+              <View style={styles.reviewRingInner}>
+                <AudioWaveform
+                  currentPositionSec={reviewPositionSec}
+                  totalDurationSec={reviewDurationSec}
+                  isPlaying={isPlayingReview}
+                  onSeek={handleReviewSeek}
+                  onTogglePlay={togglePlayReview}
+                  waveformData={capturedMeteringLevels.length > 0 ? capturedMeteringLevels : undefined}
+                />
+              </View>
+            </View>
 
             <View style={styles.reviewActionsRow}>
               <TouchableOpacity style={styles.secondaryButton} onPress={handleReRecord}>
@@ -426,9 +471,9 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.three,
   },
   categoryBadge: {
-    backgroundColor: 'rgba(56, 189, 248, 0.1)',
+    backgroundColor: 'rgba(96, 165, 250, 0.1)',
     borderWidth: 1,
-    borderColor: 'rgba(56, 189, 248, 0.25)',
+    borderColor: 'rgba(96, 165, 250, 0.25)',
     paddingHorizontal: Spacing.two + 4,
     paddingVertical: 4,
     borderRadius: 999,
@@ -437,7 +482,7 @@ const styles = StyleSheet.create({
     ...Typography.labelSmall,
     color: Colors.dark.accent,
     fontSize: 10,
-    fontWeight: '700',
+    fontFamily: Fonts.sansBold,
     letterSpacing: 0.5,
   },
   difficultyBadge: {
@@ -472,9 +517,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: 'rgba(56, 189, 248, 0.06)',
+    backgroundColor: 'rgba(96, 165, 250, 0.06)',
     borderWidth: 1,
-    borderColor: 'rgba(56, 189, 248, 0.15)',
+    borderColor: 'rgba(96, 165, 250, 0.15)',
     paddingHorizontal: Spacing.three,
     paddingVertical: Spacing.two,
     borderRadius: 10,
@@ -483,35 +528,82 @@ const styles = StyleSheet.create({
   frameworkText: {
     ...Typography.bodySmall,
     color: Colors.dark.accent,
-    fontWeight: '600',
+    fontFamily: Fonts.sansSemiBold,
     flex: 1,
   },
   stageContainer: {
     alignItems: 'center',
     paddingVertical: Spacing.four,
   },
-  countdownCircle: {
-    width: 130,
-    height: 130,
-    borderRadius: 65,
-    borderWidth: 2.5,
-    borderColor: Colors.dark.accent,
-    alignItems: 'center',
-    justifyContent: 'center',
+  // Framework reminder card
+  reminderCard: {
+    width: '100%',
     backgroundColor: Colors.dark.surface,
-    marginVertical: Spacing.four,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: Colors.dark.border,
+    padding: Spacing.four,
+    marginBottom: Spacing.four,
+    gap: Spacing.three,
   },
-  countdownNumber: {
-    fontSize: 50,
-    fontWeight: '800',
-    color: Colors.dark.text,
-    fontVariant: ['tabular-nums'],
+  reminderHeader: {
+    gap: 3,
+    paddingBottom: Spacing.two,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.dark.border,
   },
-  countdownLabel: {
+  reminderEyebrow: {
     ...Typography.labelSmall,
     color: Colors.dark.textSecondary,
-    fontSize: 9,
-    letterSpacing: 0.8,
+    fontSize: 11,
+    letterSpacing: 0.2,
+    textTransform: 'none',
+  },
+  reminderFrameworkName: {
+    ...Typography.titleSmall,
+    color: Colors.dark.accent,
+    fontFamily: Fonts.sansBold,
+  },
+  reminderTitle: {
+    ...Typography.bodySmall,
+    color: Colors.dark.textSecondary,
+    lineHeight: 18,
+    marginTop: 2,
+  },
+  reminderRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: Spacing.three,
+  },
+  reminderBullet: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: 'rgba(96, 165, 250, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(96, 165, 250, 0.25)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 1,
+  },
+  reminderBulletText: {
+    fontFamily: Fonts.sansExtraBold,
+    fontSize: 11,
+    color: Colors.dark.accent,
+  },
+  reminderTextCol: {
+    flex: 1,
+  },
+  reminderLabel: {
+    ...Typography.bodyMedium,
+    color: Colors.dark.text,
+    fontFamily: Fonts.sansBold,
+  },
+  reminderQuestion: {
+    ...Typography.bodySmall,
+    color: Colors.dark.textSecondary,
+    marginTop: 1,
+    lineHeight: 18,
   },
   stageInstruction: {
     ...Typography.bodyMedium,
@@ -535,7 +627,7 @@ const styles = StyleSheet.create({
   primaryActionText: {
     ...Typography.titleSmall,
     color: Colors.dark.background,
-    fontWeight: '700',
+    fontFamily: Fonts.sansBold,
   },
   recordingBanner: {
     flexDirection: 'row',
@@ -547,7 +639,7 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     borderWidth: 1,
     borderColor: 'rgba(239, 68, 68, 0.3)',
-    marginBottom: Spacing.four,
+    marginBottom: Spacing.two,
   },
   pulsingDot: {
     width: 8,
@@ -558,35 +650,17 @@ const styles = StyleSheet.create({
   recordingBannerText: {
     ...Typography.labelSmall,
     color: Colors.dark.recording,
-    fontWeight: '700',
+    fontFamily: Fonts.sansBold,
     letterSpacing: 0.5,
-  },
-  speakingTimerText: {
-    fontSize: 64,
-    fontWeight: '800',
-    color: Colors.dark.text,
-    fontVariant: ['tabular-nums'],
-  },
-  speakingTimerSub: {
-    ...Typography.labelSmall,
-    color: Colors.dark.textSecondary,
-    marginTop: -4,
-    marginBottom: Spacing.two,
-    letterSpacing: 0.8,
   },
   stopButton: {
     backgroundColor: Colors.dark.recording,
-    marginTop: Spacing.four,
-  },
-  reviewHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginBottom: 6,
+    marginTop: Spacing.two,
   },
   reviewTitle: {
     ...Typography.titleLarge,
     color: Colors.dark.text,
+    marginBottom: 4,
   },
   reviewSubtitle: {
     ...Typography.bodySmall,
@@ -595,15 +669,18 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.three,
     paddingHorizontal: Spacing.two,
   },
-  playButton: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: Colors.dark.text,
+  reviewRingWrapper: {
+    width: RING_SIZE,
+    height: RING_SIZE,
     alignItems: 'center',
     justifyContent: 'center',
-    alignSelf: 'center',
     marginVertical: Spacing.three,
+  },
+  reviewRingInner: {
+    position: 'absolute',
+    width: RING_SIZE - RING_STROKE * 2 - 32,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   reviewActionsRow: {
     flexDirection: 'row',
@@ -626,7 +703,7 @@ const styles = StyleSheet.create({
   secondaryButtonText: {
     ...Typography.bodyMedium,
     color: Colors.dark.textSecondary,
-    fontWeight: '600',
+    fontFamily: Fonts.sansSemiBold,
   },
   submitButton: {
     flex: 2,
@@ -641,7 +718,7 @@ const styles = StyleSheet.create({
   submitButtonText: {
     ...Typography.bodyMedium,
     color: Colors.dark.background,
-    fontWeight: '700',
+    fontFamily: Fonts.sansBold,
   },
   processingContainer: {
     backgroundColor: Colors.dark.surface,
@@ -656,7 +733,7 @@ const styles = StyleSheet.create({
     width: 64,
     height: 64,
     borderRadius: 32,
-    backgroundColor: 'rgba(56, 189, 248, 0.1)',
+    backgroundColor: 'rgba(96, 165, 250, 0.1)',
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: Spacing.four,
@@ -697,7 +774,7 @@ const styles = StyleSheet.create({
   processingPercent: {
     ...Typography.labelSmall,
     color: Colors.dark.accent,
-    fontWeight: '700',
+    fontFamily: Fonts.sansBold,
     fontVariant: ['tabular-nums'],
   },
   processingHint: {

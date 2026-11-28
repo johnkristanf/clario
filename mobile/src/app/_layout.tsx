@@ -1,9 +1,25 @@
 import { DarkTheme, ThemeProvider, Stack, router, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
-import { Colors } from '@/constants/theme';
+import { useFonts } from 'expo-font';
+import * as SplashScreen from 'expo-splash-screen';
+import {
+  Newsreader_500Medium,
+  Newsreader_600SemiBold,
+  Newsreader_700Bold,
+} from '@expo-google-fonts/newsreader';
+import {
+  PlusJakartaSans_400Regular,
+  PlusJakartaSans_500Medium,
+  PlusJakartaSans_600SemiBold,
+  PlusJakartaSans_700Bold,
+  PlusJakartaSans_800ExtraBold,
+} from '@expo-google-fonts/plus-jakarta-sans';
+import { Colors, Fonts } from '@/constants/theme';
 import { AuthProvider, useAuth } from '@/context/auth-context';
 import { hasCompletedOnboarding } from '@/services/onboarding';
+
+SplashScreen.preventAutoHideAsync();
 
 // Inner layout that has access to AuthContext
 function RootNavigator() {
@@ -74,6 +90,9 @@ function RootNavigator() {
             backgroundColor: Colors.dark.background,
           },
           headerTintColor: Colors.dark.text,
+          headerTitleStyle: {
+            fontFamily: Fonts.heading,
+          },
           headerShadowVisible: false,
           contentStyle: {
             backgroundColor: Colors.dark.background,
@@ -113,6 +132,27 @@ function RootNavigator() {
 }
 
 export default function RootLayout() {
+  const [fontsLoaded, fontError] = useFonts({
+    Newsreader_500Medium,
+    Newsreader_600SemiBold,
+    Newsreader_700Bold,
+    PlusJakartaSans_400Regular,
+    PlusJakartaSans_500Medium,
+    PlusJakartaSans_600SemiBold,
+    PlusJakartaSans_700Bold,
+    PlusJakartaSans_800ExtraBold,
+  });
+
+  useEffect(() => {
+    if (fontsLoaded || fontError) {
+      SplashScreen.hideAsync();
+    }
+  }, [fontsLoaded, fontError]);
+
+  if (!fontsLoaded && !fontError) {
+    return null;
+  }
+
   return (
     <AuthProvider>
       <RootNavigator />

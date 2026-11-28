@@ -8,49 +8,62 @@ import {
   ActivityIndicator,
   RefreshControl,
   Modal,
-  Image,
   Pressable,
+  Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import {
   RefreshCw,
   Flame,
   ArrowRight,
-  Target,
   Clock,
   Eye,
   LayoutGrid,
   X,
   ChevronRight,
   Mic,
+  Sparkles,
 } from 'lucide-react-native';
-import { Colors, Spacing, Typography, MinTouchTarget } from '@/constants/theme';
+import {
+  Colors,
+  Fonts,
+  Spacing,
+  Typography,
+  MinTouchTarget,
+  MaxContentWidth,
+} from '@/constants/theme';
+import { SidebarMenuButton } from '@/components/AppSidebar';
 import { topicsService, sessionsService } from '@/services/api';
 import { Topic, TopicCategory, UserHistory } from '@/types';
 import { getOrCreateUserId } from '@/services/supabase';
+import { formatCategory, formatDuration, getScoreColor } from '@/utils/format';
 
-function formatCategory(cat: string): string {
-  return cat.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
-}
+const AI_FRAMEWORKS = ['PREP', 'BLUF', 'SCQA', 'Pyramid Principle', 'STAR'] as const;
 
 export default function DailyChallengeScreen() {
   const [topic, setTopic] = useState<Topic | null>(null);
-  const [weaknessTopic, setWeaknessTopic] = useState<Topic | null>(null);
   const [history, setHistory] = useState<UserHistory | null>(null);
   const [categories, setCategories] = useState<TopicCategory[]>([]);
   const [selectedDifficulty, setSelectedDifficulty] = useState<string>('Intermediate');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState(false);
   const [userId, setUserId] = useState<string>('');
   const [questionRevealed, setQuestionRevealed] = useState(false);
   const [categoriesModalVisible, setCategoriesModalVisible] = useState(false);
+  const [aiModalVisible, setAiModalVisible] = useState(false);
+  const [selectedFramework, setSelectedFramework] = useState<string | null>(null);
+  const [cardLoading, setCardLoading] = useState(false);
+  const [generatingAi, setGeneratingAi] = useState(false);
 
   const isBlind = selectedDifficulty === 'Intermediate' || selectedDifficulty === 'Advanced';
+  const isCardLoading = cardLoading || generatingAi;
 
-  const loadData = useCallback(async (difficulty = selectedDifficulty) => {
+  const loadData = useCallback(async (difficulty: string) => {
     try {
       setLoading(true);
+      setLoadError(false);
       const uid = await getOrCreateUserId();
       setUserId(uid);
 
@@ -66,34 +79,91 @@ export default function DailyChallengeScreen() {
       try {
         const histRes = await sessionsService.getUserHistory(uid);
         setHistory(histRes);
-        if (histRes.total_sessions > 0) {
-          const weakRes = await topicsService.getWeaknessFocusedTopic(uid);
-          setWeaknessTopic(weakRes);
-        }
       } catch {
         // history optional for new users
       }
     } catch (err) {
       console.error('Failed to load challenge:', err);
+      setLoadError(true);
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [selectedDifficulty]);
+  }, []);
 
   useEffect(() => {
-    loadData();
+    loadData('Intermediate');
   }, [loadData]);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!userId) return;
+      sessionsService.getUserHistory(userId).then(setHistory).catch(() => {});
+    }, [userId])
+  );
 
   const onRefresh = () => {
     setRefreshing(true);
-    loadData();
+    loadData(selectedDifficulty);
+  };
+
+  const fetchCardTopic = async (
+    fetcher: (uid: string) => Promise<Topic>,
+    errorTitle: string,
+    isAi = false
+  ) => {
+    if (isAi) setGeneratingAi(true);
+    else setCardLoading(true);
+    try {
+      const uid = userId || (await getOrCreateUserId());
+      if (!userId) setUserId(uid);
+      const nextTopic = await fetcher(uid);
+      setTopic(nextTopic);
+      setLoadError(false);
+      setQuestionRevealed(false);
+    } catch (err) {
+      console.error(`${errorTitle}:`, err);
+      Alert.alert(errorTitle, 'Please try again in a moment.');
+    } finally {
+      if (isAi) setGeneratingAi(false);
+      else setCardLoading(false);
+    }
   };
 
   const handleDifficultyChange = (diff: string) => {
     setSelectedDifficulty(diff);
     setQuestionRevealed(false);
-    loadData(diff);
+    if (!topic) {
+      loadData(diff);
+      return;
+    }
+    fetchCardTopic((uid) => topicsService.getDailyTopic(uid, diff), 'Could Not Load Topic');
+  };
+
+  const handleShuffle = () => {
+    fetchCardTopic(
+      (uid) => topicsService.getDailyTopic(uid, selectedDifficulty),
+      'Could Not Shuffle Topic'
+    );
+  };
+
+  const handleGenerateAiTopic = (preferredCategory: string | null) => {
+    setAiModalVisible(false);
+    fetchCardTopic(
+      (uid) =>
+        topicsService.generateAiTopic(uid, selectedDifficulty, preferredCategory, selectedFramework),
+      'Could Not Generate Topic',
+      true
+    );
+  };
+
+  const retryCategories = async () => {
+    try {
+      const catsRes = await topicsService.getCategories();
+      setCategories(catsRes);
+    } catch {
+      // keep empty fallback
+    }
   };
 
   const startChallenge = (selectedTopic: Topic) => {
@@ -112,8 +182,10 @@ export default function DailyChallengeScreen() {
     });
   };
 
+  const recentSessions = history?.recent_sessions ?? [];
+
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
       <ScrollView
         style={styles.container}
         contentContainerStyle={styles.content}
@@ -125,21 +197,32 @@ export default function DailyChallengeScreen() {
         {/* App Bar */}
         <View style={styles.topBar}>
           <View style={styles.brandRow}>
-            <Image
-              source={require('../../../assets/images/clario-icon.png')}
-              style={styles.appIcon}
-              resizeMode="contain"
-            />
-            <View>
-              <Text style={styles.brandName}>Clario</Text>
-              <Text style={styles.brandSubtitle}>Daily Articulation</Text>
+            <SidebarMenuButton />
+            <View style={styles.brandTextWrap}>
+              <Text style={styles.brandName} numberOfLines={2}>Exercises</Text>
+              <Text style={styles.brandSubtitle} numberOfLines={2}>
+                Timed speaking prompts & past exercises
+              </Text>
             </View>
           </View>
-          <View style={styles.streakPill}>
-            <Flame color="#f59e0b" size={15} />
-            <Text style={styles.streakCount}>
-              {history?.streak_days ? `${history.streak_days}d streak` : '1d streak'}
-            </Text>
+
+          <View style={styles.topBarActions}>
+            {history && history.streak_days > 0 && (
+              <View style={styles.streakPill}>
+                <Flame color={Colors.dark.warning} size={14} />
+                <Text style={styles.streakCount}>{history.streak_days}d</Text>
+              </View>
+            )}
+            <TouchableOpacity
+              style={styles.categoriesTrigger}
+              activeOpacity={0.75}
+              onPress={() => setCategoriesModalVisible(true)}
+              accessibilityRole="button"
+              accessibilityLabel="View speaking categories"
+            >
+              <LayoutGrid size={15} color={Colors.dark.text} />
+              <Text style={styles.categoriesTriggerText}>Categories</Text>
+            </TouchableOpacity>
           </View>
         </View>
 
@@ -153,8 +236,10 @@ export default function DailyChallengeScreen() {
                 onPress={() => handleDifficultyChange(diff)}
                 style={[styles.segmentTab, active && styles.segmentTabActive]}
                 activeOpacity={0.75}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: active }}
               >
-                <Text style={[styles.segmentLabel, active && styles.segmentLabelActive]}>
+                <Text style={[styles.segmentLabel, active && styles.segmentLabelActive]} numberOfLines={1}>
                   {diff}
                 </Text>
               </TouchableOpacity>
@@ -162,127 +247,210 @@ export default function DailyChallengeScreen() {
           })}
         </View>
 
-        {loading && !refreshing ? (
+        {loading && !refreshing && !topic ? (
           <View style={styles.loadingBox}>
             <ActivityIndicator size="large" color={Colors.dark.text} />
-            <Text style={styles.loadingLabel}>Loading daily challenge...</Text>
+            <Text style={styles.loadingLabel}>Loading exercise...</Text>
+          </View>
+        ) : loadError && !topic ? (
+          <View style={styles.errorCard}>
+            <Text style={styles.errorTitle}>Could not load exercise</Text>
+            <Text style={styles.errorBody}>Check your connection and try again.</Text>
+            <TouchableOpacity
+              style={styles.retryButton}
+              activeOpacity={0.8}
+              onPress={() => loadData(selectedDifficulty)}
+            >
+              <RefreshCw size={15} color={Colors.dark.primaryInverse} />
+              <Text style={styles.retryButtonText}>Retry</Text>
+            </TouchableOpacity>
           </View>
         ) : topic ? (
           <>
             {/* Main Daily Challenge Card */}
             <View style={styles.challengeCard}>
-              {/* Card Meta Bar: Category + Shuffle */}
-              <View style={styles.cardMetaBar}>
-                <View style={styles.categoryBadge}>
-                  <Text style={styles.categoryBadgeText}>{formatCategory(topic.category)}</Text>
-                </View>
-                <TouchableOpacity
-                  style={styles.shuffleButton}
-                  activeOpacity={0.7}
-                  onPress={() => loadData()}
-                  accessibilityLabel="Shuffle another prompt"
-                >
-                  <RefreshCw size={13} color={Colors.dark.textSecondary} />
-                  <Text style={styles.shuffleText}>Shuffle</Text>
-                </TouchableOpacity>
-              </View>
-
-              {/* Prompt Area: Cold vs Revealed */}
-              {isBlind && !questionRevealed ? (
-                <View style={styles.blindContainer}>
-                  <View style={styles.blindBadge}>
-                    <Eye size={15} color={Colors.dark.accent} />
-                    <Text style={styles.blindBadgeText}>COLD PROMPT</Text>
-                  </View>
-                  <Text style={styles.blindHeadline}>Spontaneous Speaking</Text>
-                  <Text style={styles.blindDescription}>
-                    Topic reveals when your 30s preparation timer begins to simulate realistic, unscripted articulation.
+              {isCardLoading ? (
+                <View style={styles.cardLoadingBox}>
+                  <ActivityIndicator size="large" color={Colors.dark.text} />
+                  <Text style={styles.loadingLabel}>
+                    {generatingAi ? 'Generating AI topic...' : 'Shuffling exercise...'}
                   </Text>
-                  <TouchableOpacity
-                    style={styles.previewButton}
-                    activeOpacity={0.75}
-                    onPress={() => setQuestionRevealed(true)}
-                  >
-                    <Eye size={14} color={Colors.dark.textSecondary} />
-                    <Text style={styles.previewButtonText}>Preview topic beforehand</Text>
-                  </TouchableOpacity>
                 </View>
               ) : (
-                <View style={styles.promptContainer}>
-                  <Text style={styles.promptTitle}>{topic.title}</Text>
-                  <Text style={styles.promptBody}>{topic.prompt}</Text>
-                  {topic.suggested_framework && (
-                    <View style={styles.frameworkRow}>
-                      <Text style={styles.frameworkLabel}>Framework:</Text>
-                      <Text style={styles.frameworkValue}>{topic.suggested_framework}</Text>
+                <>
+                  <View style={styles.cardMetaBar}>
+                    <View style={styles.categoryBadge}>
+                      {!topic.is_active && <Sparkles size={12} color={Colors.dark.accent} />}
+                      <Text style={styles.categoryBadgeText} numberOfLines={1}>
+                        {formatCategory(topic.category)}
+                      </Text>
+                    </View>
+                    <View style={styles.cardActions}>
+                      <TouchableOpacity
+                        style={styles.shuffleButton}
+                        activeOpacity={0.7}
+                        onPress={handleShuffle}
+                        disabled={isCardLoading}
+                        hitSlop={6}
+                        accessibilityRole="button"
+                        accessibilityLabel="Shuffle another prompt"
+                      >
+                        <RefreshCw size={14} color={Colors.dark.textSecondary} />
+                        <Text style={styles.shuffleText}>Shuffle</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={styles.aiButton}
+                        activeOpacity={0.7}
+                        onPress={() => setAiModalVisible(true)}
+                        disabled={isCardLoading}
+                        hitSlop={6}
+                        accessibilityRole="button"
+                        accessibilityLabel="Generate AI topic"
+                      >
+                        <Sparkles size={14} color={Colors.dark.accent} />
+                        <Text style={styles.aiButtonText}>AI Topic</Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+
+                  {isBlind && !questionRevealed ? (
+                    <View style={styles.promptContainer}>
+                      <Text style={styles.promptTitle}>Spontaneous Speaking</Text>
+                      <Text style={styles.promptBody}>
+                        Topic reveals when your {topic.prep_time_seconds || 30}s preparation timer starts, so you practice thinking on your feet.
+                      </Text>
+                      <TouchableOpacity
+                        style={styles.previewButton}
+                        activeOpacity={0.75}
+                        onPress={() => setQuestionRevealed(true)}
+                        hitSlop={8}
+                        accessibilityRole="button"
+                      >
+                        <Eye size={15} color={Colors.dark.accent} />
+                        <Text style={styles.previewButtonText}>Preview topic</Text>
+                      </TouchableOpacity>
+                    </View>
+                  ) : (
+                    <View style={styles.promptContainer}>
+                      <Text style={styles.promptTitle}>{topic.title}</Text>
+                      <Text style={styles.promptBody}>{topic.prompt}</Text>
+                      {topic.suggested_framework && (
+                        <Text style={styles.frameworkText}>
+                          Framework · <Text style={styles.frameworkValue}>{topic.suggested_framework}</Text>
+                        </Text>
+                      )}
                     </View>
                   )}
-                </View>
+
+                  <View style={styles.specsRow}>
+                    <View style={styles.specItem}>
+                      <Clock size={14} color={Colors.dark.textSecondary} />
+                      <Text style={styles.specText}>{formatDuration(topic.prep_time_seconds || 30)} prep</Text>
+                    </View>
+                    <View style={styles.specDot} />
+                    <View style={styles.specItem}>
+                      <Mic size={14} color={Colors.dark.textSecondary} />
+                      <Text style={styles.specText}>
+                        {formatDuration(topic.speaking_time_seconds || 120)} speak
+                      </Text>
+                    </View>
+                  </View>
+
+                  <TouchableOpacity
+                    style={styles.startBtn}
+                    activeOpacity={0.85}
+                    onPress={() => startChallenge(topic)}
+                    accessibilityRole="button"
+                  >
+                    <Text style={styles.startBtnText}>Start Exercise</Text>
+                    <ArrowRight size={18} color={Colors.dark.primaryInverse} />
+                  </TouchableOpacity>
+                </>
               )}
-
-              {/* Session Specs: Timing Budget */}
-              <View style={styles.specsRow}>
-                <View style={styles.specItem}>
-                  <Clock size={13} color={Colors.dark.textMuted} />
-                  <Text style={styles.specText}>{topic.prep_time_seconds || 30}s Prep</Text>
-                </View>
-                <View style={styles.specDot} />
-                <View style={styles.specItem}>
-                  <Mic size={13} color={Colors.dark.textMuted} />
-                  <Text style={styles.specText}>
-                    {Math.round((topic.speaking_time_seconds || 120) / 60)}m Speak
-                  </Text>
-                </View>
-              </View>
-
-              {/* Primary Start Action */}
-              <TouchableOpacity
-                style={styles.startBtn}
-                activeOpacity={0.85}
-                onPress={() => startChallenge(topic)}
-              >
-                <Text style={styles.startBtnText}>Start Challenge</Text>
-                <ArrowRight size={18} color={Colors.dark.primaryInverse} />
-              </TouchableOpacity>
             </View>
 
-            {/* Targeted Weakness Drill (if present) */}
-            {weaknessTopic && (
-              <View style={styles.weaknessCard}>
-                <View style={styles.weaknessHeader}>
-                  <Target size={15} color={Colors.dark.warning} />
-                  <Text style={styles.weaknessLabel}>TARGETED DRILL</Text>
-                </View>
-                <Text style={styles.weaknessTitle}>{weaknessTopic.title}</Text>
-                <Text style={styles.weaknessPrompt} numberOfLines={2}>
-                  {weaknessTopic.prompt}
-                </Text>
-                <TouchableOpacity
-                  style={styles.weaknessAction}
-                  activeOpacity={0.75}
-                  onPress={() => startChallenge(weaknessTopic)}
-                >
-                  <Text style={styles.weaknessActionText}>Practice Drill</Text>
-                  <ArrowRight size={14} color={Colors.dark.warning} />
-                </TouchableOpacity>
+            {/* Recent Exercises */}
+            <View style={styles.recentSection}>
+              <View style={styles.sectionHeader}>
+                <Text style={styles.sectionTitle}>Recent Exercises</Text>
+                {recentSessions.length > 0 && (
+                  <Text style={styles.sectionCount}>{recentSessions.length} completed</Text>
+                )}
               </View>
-            )}
 
-            {/* Category Exploration Row */}
-            <TouchableOpacity
-              style={styles.exploreCard}
-              activeOpacity={0.75}
-              onPress={() => setCategoriesModalVisible(true)}
-            >
-              <View style={styles.exploreIconWrap}>
-                <LayoutGrid size={18} color={Colors.dark.textSecondary} />
-              </View>
-              <View style={styles.exploreTextWrap}>
-                <Text style={styles.exploreTitle}>Explore Categories</Text>
-                <Text style={styles.exploreSubtitle}>8 core dimensions of speaking mastery</Text>
-              </View>
-              <ChevronRight size={18} color={Colors.dark.textMuted} />
-            </TouchableOpacity>
+              {recentSessions.length === 0 ? (
+                <View style={styles.emptySessionsBox}>
+                  <Text style={styles.emptySessionsText}>
+                    No exercises yet. Complete an exercise above to see evaluations and playback here.
+                  </Text>
+                </View>
+              ) : (
+                <View style={styles.sessionsGroup}>
+                  {recentSessions.map((sess, idx) => {
+                    const score = sess.evaluation?.overall_score || 0;
+                    const dateFormatted = new Date(sess.created_at).toLocaleDateString(undefined, {
+                      month: 'short',
+                      day: 'numeric',
+                    });
+                    const categoryLabel = formatCategory(sess.topic?.category || 'Practice');
+                    const statusDetail =
+                      sess.status === 'processing'
+                        ? 'Processing'
+                        : sess.status === 'failed'
+                        ? 'Failed'
+                        : `${sess.evaluation?.filler_words_count ?? 0} fillers`;
+
+                    return (
+                      <TouchableOpacity
+                        key={sess.id}
+                        style={[
+                          styles.sessionRow,
+                          idx !== recentSessions.length - 1 && styles.sessionRowDivider,
+                        ]}
+                        activeOpacity={0.7}
+                        onPress={() =>
+                          router.push({
+                            pathname: '/evaluation/[sessionId]',
+                            params: { sessionId: sess.id },
+                          })
+                        }
+                        accessibilityRole="button"
+                      >
+                        <View style={styles.sessionLeft}>
+                          <Text style={styles.sessionTitle} numberOfLines={1}>
+                            {sess.topic?.title || 'Speaking Exercise'}
+                          </Text>
+                          <Text style={styles.sessionMeta} numberOfLines={1}>
+                            {categoryLabel} · {dateFormatted} · {formatDuration(sess.duration_seconds)} · {statusDetail}
+                          </Text>
+                        </View>
+
+                        <View style={styles.sessionRight}>
+                          {score > 0 && (
+                            <View
+                              style={[
+                                styles.sessionScoreBadge,
+                                { borderColor: getScoreColor(score) },
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  styles.sessionScoreText,
+                                  { color: getScoreColor(score) },
+                                ]}
+                              >
+                                {score}
+                              </Text>
+                            </View>
+                          )}
+                          <ChevronRight size={18} color={Colors.dark.textSecondary} />
+                        </View>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              )}
+            </View>
           </>
         ) : null}
       </ScrollView>
@@ -298,16 +466,21 @@ export default function DailyChallengeScreen() {
           <Pressable style={styles.modalSheet} onPress={() => {}}>
             <View style={styles.modalHandle} />
             <View style={styles.modalHeader}>
-              <View>
-                <Text style={styles.modalTitle}>Topic Categories</Text>
-                <Text style={styles.modalSub}>8 core dimensions of speaking mastery</Text>
+              <View style={styles.modalHeaderText}>
+                <Text style={styles.modalTitle}>Speaking Categories</Text>
+                <Text style={styles.modalSub}>
+                  {categories.length > 0
+                    ? `${categories.length} topic areas across exercises`
+                    : 'Topic areas across exercises'}
+                </Text>
               </View>
               <TouchableOpacity
                 style={styles.modalCloseBtn}
                 onPress={() => setCategoriesModalVisible(false)}
+                accessibilityRole="button"
                 accessibilityLabel="Close categories"
               >
-                <X size={18} color={Colors.dark.textSecondary} />
+                <X size={18} color={Colors.dark.text} />
               </TouchableOpacity>
             </View>
             <ScrollView
@@ -315,11 +488,124 @@ export default function DailyChallengeScreen() {
               contentContainerStyle={styles.modalScrollContent}
               showsVerticalScrollIndicator={false}
             >
-              {categories.map((cat, idx) => (
-                <View key={idx} style={styles.categoryItem}>
-                  <Text style={styles.catName}>{cat.name}</Text>
-                  <Text style={styles.catDesc}>{cat.description}</Text>
+              {categories.length === 0 ? (
+                <View style={styles.modalEmptyState}>
+                  <Text style={styles.modalEmptyText}>Could not load categories right now.</Text>
+                  <TouchableOpacity
+                    style={styles.modalRetryBtn}
+                    activeOpacity={0.75}
+                    onPress={retryCategories}
+                  >
+                    <Text style={styles.modalRetryText}>Try Again</Text>
+                  </TouchableOpacity>
                 </View>
+              ) : (
+                categories.map((cat, idx) => (
+                  <View
+                    key={cat.name}
+                    style={[
+                      styles.categoryItem,
+                      idx !== categories.length - 1 && styles.categoryItemDivider,
+                    ]}
+                  >
+                    <Text style={styles.catName}>{cat.name}</Text>
+                    <Text style={styles.catDesc}>{cat.description}</Text>
+                  </View>
+                ))
+              )}
+            </ScrollView>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      {/* AI Topic Category Picker Bottom Sheet */}
+      <Modal
+        visible={aiModalVisible}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setAiModalVisible(false)}
+      >
+        <Pressable style={styles.modalBackdrop} onPress={() => setAiModalVisible(false)}>
+          <Pressable style={styles.modalSheet} onPress={() => {}}>
+            <View style={styles.modalHandle} />
+            <View style={styles.modalHeader}>
+              <View style={styles.modalHeaderText}>
+                <Text style={styles.modalTitle}>Generate AI Topic</Text>
+                <Text style={styles.modalSub}>
+                  Pick a framework & category for {selectedDifficulty} practice
+                </Text>
+              </View>
+              <TouchableOpacity
+                style={styles.modalCloseBtn}
+                onPress={() => setAiModalVisible(false)}
+                accessibilityRole="button"
+                accessibilityLabel="Close AI topic picker"
+              >
+                <X size={18} color={Colors.dark.text} />
+              </TouchableOpacity>
+            </View>
+            <View style={styles.frameworkSection}>
+              <Text style={styles.frameworkSectionLabel}>Framework</Text>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.frameworkChipsRow}
+              >
+                {([null, ...AI_FRAMEWORKS] as const).map((fw) => {
+                  const active = selectedFramework === fw;
+                  return (
+                    <TouchableOpacity
+                      key={fw ?? 'any'}
+                      style={[styles.frameworkChip, active && styles.frameworkChipActive]}
+                      activeOpacity={0.75}
+                      onPress={() => setSelectedFramework(fw)}
+                      hitSlop={4}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: active }}
+                    >
+                      <Text style={[styles.frameworkChipText, active && styles.frameworkChipTextActive]}>
+                        {fw ?? 'Any'}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+            </View>
+            <ScrollView
+              style={styles.modalScroll}
+              contentContainerStyle={styles.modalScrollContent}
+              showsVerticalScrollIndicator={false}
+            >
+              <TouchableOpacity
+                style={[styles.categoryItem, styles.aiOptionRow, styles.categoryItemDivider]}
+                activeOpacity={0.75}
+                onPress={() => handleGenerateAiTopic(null)}
+                accessibilityRole="button"
+              >
+                <View style={styles.aiOptionText}>
+                  <Text style={styles.aiSurpriseTitle}>Any (Surprise me)</Text>
+                  <Text style={styles.catDesc}>Let AI pick the best dimension for this round.</Text>
+                </View>
+                <Sparkles size={16} color={Colors.dark.accent} />
+              </TouchableOpacity>
+              {categories.map((cat, idx) => (
+                <TouchableOpacity
+                  key={cat.name}
+                  style={[
+                    styles.categoryItem,
+                    styles.aiOptionRow,
+                    idx !== categories.length - 1 && styles.categoryItemDivider,
+                  ]}
+                  activeOpacity={0.75}
+                  onPress={() => handleGenerateAiTopic(cat.name)}
+                  accessibilityRole="button"
+                >
+                  <View style={styles.aiOptionText}>
+                    <Text style={styles.catName}>{cat.name}</Text>
+                    <Text style={styles.catDesc}>{cat.description}</Text>
+                  </View>
+                  <ChevronRight size={16} color={Colors.dark.textMuted} />
+                </TouchableOpacity>
               ))}
             </ScrollView>
           </Pressable>
@@ -340,8 +626,8 @@ const styles = StyleSheet.create({
   content: {
     paddingHorizontal: Spacing.four,
     paddingTop: Spacing.three,
-    paddingBottom: Spacing.ten,
-    maxWidth: 680,
+    paddingBottom: Spacing.eight,
+    maxWidth: MaxContentWidth,
     alignSelf: 'center',
     width: '100%',
   },
@@ -350,73 +636,100 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: Spacing.four,
+    gap: Spacing.two,
   },
   brandRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: Spacing.three,
+    flex: 1,
   },
-  appIcon: {
-    width: 34,
-    height: 34,
-    borderRadius: 8,
+  brandTextWrap: {
+    flex: 1,
   },
   brandName: {
     ...Typography.titleMedium,
+    fontFamily: Fonts.display,
     color: Colors.dark.text,
-    fontWeight: '700',
-    letterSpacing: 0.3,
   },
   brandSubtitle: {
     ...Typography.bodySmall,
     color: Colors.dark.textSecondary,
-    fontSize: 11,
+  },
+  topBarActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+    flexShrink: 0,
   },
   streakPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    backgroundColor: Colors.dark.surfaceElevated,
+    gap: Spacing.one,
+    backgroundColor: Colors.dark.surface,
     paddingHorizontal: Spacing.three,
-    paddingVertical: 6,
-    borderRadius: 16,
+    minHeight: 40,
+    borderRadius: 20,
     borderWidth: 1,
     borderColor: Colors.dark.border,
   },
   streakCount: {
-    ...Typography.bodySmall,
-    fontWeight: '700',
-    color: '#f59e0b',
+    ...Typography.labelLarge,
+    color: Colors.dark.warning,
+    fontVariant: ['tabular-nums'],
+  },
+  categoriesTrigger: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: Colors.dark.surfaceElevated,
+    paddingHorizontal: Spacing.three,
+    minHeight: MinTouchTarget - 4,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: Colors.dark.borderLight,
+  },
+  categoriesTriggerText: {
+    ...Typography.labelLarge,
+    color: Colors.dark.text,
+    fontSize: 13,
   },
   difficultySegment: {
     flexDirection: 'row',
     backgroundColor: Colors.dark.surface,
-    padding: 3,
+    padding: Spacing.one,
     borderRadius: 12,
     marginBottom: Spacing.four,
     borderWidth: 1,
     borderColor: Colors.dark.border,
+    gap: Spacing.one,
   },
   segmentTab: {
     flex: 1,
-    height: 38,
+    minHeight: MinTouchTarget - 6,
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: 9,
+    paddingHorizontal: Spacing.two,
   },
   segmentTabActive: {
     backgroundColor: Colors.dark.surfaceElevated,
   },
   segmentLabel: {
     ...Typography.bodySmall,
-    color: Colors.dark.textMuted,
-    fontWeight: '600',
+    color: Colors.dark.textSecondary,
+    fontFamily: Fonts.sansSemiBold,
   },
   segmentLabelActive: {
     color: Colors.dark.text,
   },
   loadingBox: {
-    padding: Spacing.eight,
+    paddingVertical: Spacing.nine,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cardLoadingBox: {
+    minHeight: 220,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -425,92 +738,103 @@ const styles = StyleSheet.create({
     color: Colors.dark.textSecondary,
     marginTop: Spacing.three,
   },
+  errorCard: {
+    backgroundColor: Colors.dark.surface,
+    borderRadius: 20,
+    padding: Spacing.six,
+    borderWidth: 1,
+    borderColor: Colors.dark.border,
+    alignItems: 'center',
+  },
+  errorTitle: {
+    ...Typography.titleSmall,
+    color: Colors.dark.text,
+    marginBottom: Spacing.one,
+  },
+  errorBody: {
+    ...Typography.bodyMedium,
+    color: Colors.dark.textSecondary,
+    marginBottom: Spacing.four,
+    textAlign: 'center',
+  },
+  retryButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+    backgroundColor: Colors.dark.primary,
+    paddingHorizontal: Spacing.five,
+    minHeight: MinTouchTarget,
+    borderRadius: 12,
+  },
+  retryButtonText: {
+    ...Typography.labelLarge,
+    color: Colors.dark.primaryInverse,
+  },
   challengeCard: {
     backgroundColor: Colors.dark.surface,
     borderRadius: 20,
     padding: Spacing.five,
     borderWidth: 1,
     borderColor: Colors.dark.border,
-    marginBottom: Spacing.four,
   },
   cardMetaBar: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: Spacing.four,
+    gap: Spacing.two,
   },
   categoryBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    flexShrink: 1,
     backgroundColor: Colors.dark.surfaceElevated,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 6,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: 6,
+    borderRadius: 8,
     borderWidth: 1,
     borderColor: Colors.dark.borderLight,
   },
   categoryBadgeText: {
-    ...Typography.labelSmall,
+    ...Typography.bodySmall,
     color: Colors.dark.accent,
-    fontSize: 10,
-    letterSpacing: 0.6,
+    fontFamily: Fonts.sansSemiBold,
+  },
+  cardActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
   },
   shuffleButton: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 8,
+    gap: 6,
+    paddingHorizontal: Spacing.three,
+    minHeight: 36,
+    borderRadius: 10,
     backgroundColor: Colors.dark.surfaceElevated,
   },
   shuffleText: {
     ...Typography.bodySmall,
     color: Colors.dark.textSecondary,
-    fontWeight: '600',
-    fontSize: 12,
+    fontFamily: Fonts.sansSemiBold,
   },
-  blindContainer: {
-    backgroundColor: Colors.dark.surfaceElevated,
-    borderRadius: 14,
-    padding: Spacing.four,
-    marginBottom: Spacing.four,
+  aiButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: Spacing.three,
+    minHeight: 36,
+    borderRadius: 10,
+    backgroundColor: 'rgba(96, 165, 250, 0.12)',
     borderWidth: 1,
-    borderColor: Colors.dark.borderLight,
+    borderColor: 'rgba(96, 165, 250, 0.3)',
   },
-  blindBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginBottom: Spacing.two,
-  },
-  blindBadgeText: {
-    ...Typography.labelSmall,
-    color: Colors.dark.accent,
-    fontSize: 10,
-    letterSpacing: 0.8,
-  },
-  blindHeadline: {
-    ...Typography.titleMedium,
-    color: Colors.dark.text,
-    marginBottom: Spacing.one,
-  },
-  blindDescription: {
-    ...Typography.bodyMedium,
-    color: Colors.dark.textSecondary,
-    lineHeight: 20,
-    marginBottom: Spacing.three,
-  },
-  previewButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    alignSelf: 'flex-start',
-    paddingVertical: 4,
-  },
-  previewButtonText: {
+  aiButtonText: {
     ...Typography.bodySmall,
-    color: Colors.dark.textSecondary,
-    fontWeight: '600',
-    textDecorationLine: 'underline',
+    color: Colors.dark.accent,
+    fontFamily: Fonts.sansSemiBold,
   },
   promptContainer: {
     marginBottom: Spacing.four,
@@ -519,44 +843,44 @@ const styles = StyleSheet.create({
     ...Typography.titleLarge,
     color: Colors.dark.text,
     marginBottom: Spacing.two,
-    lineHeight: 28,
   },
   promptBody: {
     ...Typography.bodyLarge,
     color: Colors.dark.textSecondary,
-    lineHeight: 24,
     marginBottom: Spacing.three,
   },
-  frameworkRow: {
+  previewButton: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingVertical: 4,
+    alignSelf: 'flex-start',
+    minHeight: 36,
   },
-  frameworkLabel: {
+  previewButtonText: {
+    ...Typography.labelLarge,
+    color: Colors.dark.accent,
+  },
+  frameworkText: {
     ...Typography.bodySmall,
     color: Colors.dark.textMuted,
-    fontWeight: '600',
+    fontFamily: Fonts.sansSemiBold,
   },
   frameworkValue: {
-    ...Typography.bodySmall,
     color: Colors.dark.accent,
-    fontWeight: '600',
   },
   specsRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingTop: Spacing.two,
+    gap: Spacing.two,
+    paddingTop: Spacing.three,
     paddingBottom: Spacing.four,
     borderTopWidth: 1,
     borderTopColor: Colors.dark.border,
-    marginBottom: Spacing.one,
   },
   specItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: 6,
   },
   specDot: {
     width: 3,
@@ -567,10 +891,10 @@ const styles = StyleSheet.create({
   specText: {
     ...Typography.bodySmall,
     color: Colors.dark.textSecondary,
-    fontSize: 12,
+    fontVariant: ['tabular-nums'],
   },
   startBtn: {
-    backgroundColor: Colors.dark.text,
+    backgroundColor: Colors.dark.primary,
     height: MinTouchTarget + 4,
     borderRadius: 14,
     flexDirection: 'row',
@@ -581,81 +905,86 @@ const styles = StyleSheet.create({
   startBtnText: {
     ...Typography.titleSmall,
     color: Colors.dark.primaryInverse,
-    fontWeight: '700',
+    fontFamily: Fonts.sansBold,
   },
-  weaknessCard: {
-    backgroundColor: Colors.dark.surface,
-    borderWidth: 1,
-    borderColor: 'rgba(245, 158, 11, 0.25)',
-    borderRadius: 16,
-    padding: Spacing.four,
-    marginBottom: Spacing.four,
+  recentSection: {
+    marginTop: Spacing.six,
   },
-  weaknessHeader: {
+  sectionHeader: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginBottom: Spacing.two,
-  },
-  weaknessLabel: {
-    ...Typography.labelSmall,
-    color: Colors.dark.warning,
-    fontSize: 10,
-    letterSpacing: 0.6,
-  },
-  weaknessTitle: {
-    ...Typography.titleSmall,
-    color: Colors.dark.text,
-    marginBottom: 4,
-  },
-  weaknessPrompt: {
-    ...Typography.bodySmall,
-    color: Colors.dark.textSecondary,
-    lineHeight: 18,
+    justifyContent: 'space-between',
+    alignItems: 'baseline',
     marginBottom: Spacing.three,
   },
-  weaknessAction: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    alignSelf: 'flex-start',
+  sectionTitle: {
+    ...Typography.titleMedium,
+    color: Colors.dark.text,
   },
-  weaknessActionText: {
+  sectionCount: {
     ...Typography.bodySmall,
-    color: Colors.dark.warning,
-    fontWeight: '700',
+    color: Colors.dark.textSecondary,
+    fontVariant: ['tabular-nums'],
   },
-  exploreCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  emptySessionsBox: {
     backgroundColor: Colors.dark.surface,
-    padding: Spacing.four,
     borderRadius: 16,
+    padding: Spacing.four,
     borderWidth: 1,
     borderColor: Colors.dark.border,
+  },
+  emptySessionsText: {
+    ...Typography.bodyMedium,
+    color: Colors.dark.textSecondary,
+  },
+  sessionsGroup: {
+    backgroundColor: Colors.dark.surface,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: Colors.dark.border,
+    overflow: 'hidden',
+  },
+  sessionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: Spacing.four,
+    paddingVertical: Spacing.three + 2,
+    minHeight: 68,
     gap: Spacing.three,
   },
-  exploreIconWrap: {
-    width: 40,
-    height: 40,
-    borderRadius: 10,
-    backgroundColor: Colors.dark.surfaceElevated,
-    alignItems: 'center',
-    justifyContent: 'center',
+  sessionRowDivider: {
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.dark.border,
   },
-  exploreTextWrap: {
+  sessionLeft: {
     flex: 1,
+    gap: 3,
   },
-  exploreTitle: {
+  sessionTitle: {
     ...Typography.titleSmall,
     color: Colors.dark.text,
-    fontSize: 14,
-    marginBottom: 2,
   },
-  exploreSubtitle: {
+  sessionMeta: {
     ...Typography.bodySmall,
-    color: Colors.dark.textMuted,
-    fontSize: 12,
+    color: Colors.dark.textSecondary,
+    fontVariant: ['tabular-nums'],
+  },
+  sessionRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+  },
+  sessionScoreBadge: {
+    paddingHorizontal: Spacing.two + 2,
+    paddingVertical: 4,
+    borderRadius: 8,
+    borderWidth: 1,
+    backgroundColor: Colors.dark.surfaceElevated,
+  },
+  sessionScoreText: {
+    ...Typography.bodySmall,
+    fontFamily: Fonts.sansBold,
+    fontVariant: ['tabular-nums'],
   },
   modalBackdrop: {
     flex: 1,
@@ -667,7 +996,7 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     paddingTop: Spacing.two,
-    paddingBottom: Spacing.ten,
+    paddingBottom: Spacing.seven,
     maxHeight: '80%',
   },
   modalHandle: {
@@ -681,12 +1010,15 @@ const styles = StyleSheet.create({
   modalHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     paddingHorizontal: Spacing.five,
     paddingBottom: Spacing.four,
     borderBottomWidth: 1,
     borderBottomColor: Colors.dark.border,
-    marginBottom: Spacing.three,
+  },
+  modalHeaderText: {
+    flex: 1,
+    paddingRight: Spacing.three,
   },
   modalTitle: {
     ...Typography.titleMedium,
@@ -695,36 +1027,111 @@ const styles = StyleSheet.create({
   },
   modalSub: {
     ...Typography.bodySmall,
-    color: Colors.dark.textMuted,
+    color: Colors.dark.textSecondary,
   },
   modalCloseBtn: {
-    padding: 6,
-    borderRadius: 16,
+    width: MinTouchTarget - 4,
+    height: MinTouchTarget - 4,
+    borderRadius: 22,
     backgroundColor: Colors.dark.surfaceElevated,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   modalScroll: {
     flexGrow: 0,
   },
   modalScrollContent: {
     paddingHorizontal: Spacing.five,
-    gap: Spacing.three,
     paddingBottom: Spacing.four,
   },
-  categoryItem: {
+  modalEmptyState: {
+    paddingVertical: Spacing.six,
+    alignItems: 'center',
+    gap: Spacing.three,
+  },
+  modalEmptyText: {
+    ...Typography.bodyMedium,
+    color: Colors.dark.textSecondary,
+  },
+  modalRetryBtn: {
+    paddingHorizontal: Spacing.four,
+    minHeight: MinTouchTarget - 4,
+    borderRadius: 10,
     backgroundColor: Colors.dark.surfaceElevated,
-    padding: Spacing.four,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: Colors.dark.border,
+    justifyContent: 'center',
+  },
+  modalRetryText: {
+    ...Typography.labelLarge,
+    color: Colors.dark.text,
+  },
+  categoryItem: {
+    paddingVertical: Spacing.four,
+  },
+  categoryItemDivider: {
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.dark.border,
   },
   catName: {
     ...Typography.titleSmall,
     color: Colors.dark.text,
-    marginBottom: 4,
+    marginBottom: Spacing.one,
   },
   catDesc: {
+    ...Typography.bodyMedium,
+    color: Colors.dark.textSecondary,
+  },
+  aiOptionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.three,
+    minHeight: MinTouchTarget,
+  },
+  aiOptionText: {
+    flex: 1,
+  },
+  aiSurpriseTitle: {
+    ...Typography.titleSmall,
+    color: Colors.dark.accent,
+    marginBottom: Spacing.one,
+  },
+  frameworkSection: {
+    paddingTop: Spacing.three,
+    paddingBottom: Spacing.three,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.dark.border,
+  },
+  frameworkSectionLabel: {
+    ...Typography.labelSmall,
+    color: Colors.dark.textSecondary,
+    paddingHorizontal: Spacing.five,
+    marginBottom: Spacing.two,
+  },
+  frameworkChipsRow: {
+    paddingHorizontal: Spacing.five,
+    gap: Spacing.two,
+  },
+  frameworkChip: {
+    minHeight: 40,
+    paddingHorizontal: Spacing.three + 2,
+    borderRadius: 10,
+    backgroundColor: Colors.dark.surfaceElevated,
+    borderWidth: 1,
+    borderColor: Colors.dark.borderLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  frameworkChipActive: {
+    backgroundColor: 'rgba(96, 165, 250, 0.14)',
+    borderColor: Colors.dark.accent,
+  },
+  frameworkChipText: {
     ...Typography.bodySmall,
     color: Colors.dark.textSecondary,
-    lineHeight: 18,
+    fontFamily: Fonts.sansSemiBold,
+  },
+  frameworkChipTextActive: {
+    color: Colors.dark.accent,
+    fontFamily: Fonts.sansBold,
   },
 });

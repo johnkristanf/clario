@@ -4,7 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as Linking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
-import { Colors, Spacing, Typography, MinTouchTarget } from '@/constants/theme';
+import { Colors, Fonts, Spacing, Typography, MinTouchTarget } from '@/constants/theme';
 import { useAuth } from '@/context/auth-context';
 import { hasCompletedOnboarding } from '@/services/onboarding';
 
@@ -160,6 +160,6 @@ const styles = StyleSheet.create({
   buttonText: {
     ...Typography.titleSmall,
     color: Colors.dark.primaryInverse,
-    fontWeight: '700',
+    fontFamily: Fonts.sansBold,
   },
 });

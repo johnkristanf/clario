@@ -110,26 +110,37 @@ class AudioService {
       durationMillis: number;
       isPlaying: boolean;
       didJustFinish: boolean;
-    }) => void
+    }) => void,
+    startPositionSec?: number
   ): Promise<AudioPlayer> {
     await this.stopSound();
 
     await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true });
 
     const player = createAudioPlayer({ uri }, { updateInterval: 100 });
+    let pendingSeekSec: number | null =
+      startPositionSec !== undefined && startPositionSec > 0 ? startPositionSec : null;
 
-    if (onStatusUpdate) {
-      this.playerSubscription = player.addListener('playbackStatusUpdate', (status) => {
-        onStatusUpdate({
-          positionMillis: (status.currentTime || 0) * 1000,
-          durationMillis: (status.duration || 0) * 1000,
-          isPlaying: status.playing,
-          didJustFinish: status.didJustFinish,
-        });
+    this.playerSubscription = player.addListener('playbackStatusUpdate', (status) => {
+      if (pendingSeekSec !== null && (player.isLoaded || (status.duration || 0) > 0)) {
+        const target = pendingSeekSec;
+        pendingSeekSec = null;
+        void player.seekTo(target);
+      }
+      onStatusUpdate?.({
+        positionMillis: (status.currentTime || 0) * 1000,
+        durationMillis: (status.duration || 0) * 1000,
+        isPlaying: status.playing,
+        didJustFinish: status.didJustFinish,
       });
-    }
+    });
 
     player.play();
+    if (pendingSeekSec !== null && player.isLoaded) {
+      const target = pendingSeekSec;
+      pendingSeekSec = null;
+      await player.seekTo(target);
+    }
     this.player = player;
     return player;
   }

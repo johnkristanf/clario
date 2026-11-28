@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView } from 'react-native';
-import { Colors, Spacing, Typography } from '@/constants/theme';
+import { Pause } from 'lucide-react-native';
+import { Colors, Fonts, Spacing, Typography } from '@/constants/theme';
 import { WordTiming, PauseInterval } from '@/types';
 
 interface SynchronizedTranscriptProps {
@@ -18,10 +19,6 @@ export function SynchronizedTranscript({
   currentAudioPositionSec,
   onWordClick,
 }: SynchronizedTranscriptProps) {
-  const [highlightFillers, setHighlightFillers] = useState(true);
-  const [highlightPauses, setHighlightPauses] = useState(true);
-  const [highlightRepeated, setHighlightRepeated] = useState(true);
-
   // Group items by timestamps (words and pauses)
   const combinedItems = React.useMemo(() => {
     type TimelineItem =
@@ -34,68 +31,26 @@ export function SynchronizedTranscript({
       items.push({ type: 'word', data: w, start: w.start });
     });
 
-    if (highlightPauses) {
-      pauses.forEach((p) => {
-        if (p.duration >= 0.8) {
-          items.push({ type: 'pause', data: p, start: p.start });
-        }
-      });
-    }
+    pauses.forEach((p) => {
+      if (p.duration >= 0.8) {
+        items.push({ type: 'pause', data: p, start: p.start });
+      }
+    });
 
     items.sort((a, b) => a.start - b.start);
     return items;
-  }, [wordTimings, pauses, highlightPauses]);
+  }, [wordTimings, pauses]);
 
   return (
     <View style={styles.container}>
-      {/* Filter / Toggle Chips */}
-      <View style={styles.toggleRow}>
-        <TouchableOpacity
-          onPress={() => setHighlightFillers(!highlightFillers)}
-          style={[styles.filterChip, highlightFillers && styles.filterChipActiveWarning]}
-        >
-          <Text
-            style={[
-              styles.filterChipText,
-              highlightFillers ? styles.filterChipTextWarning : styles.filterChipTextInactive,
-            ]}
-          >
-            Filler Words
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          onPress={() => setHighlightPauses(!highlightPauses)}
-          style={[styles.filterChip, highlightPauses && styles.filterChipActiveSecondary]}
-        >
-          <Text
-            style={[
-              styles.filterChipText,
-              highlightPauses ? styles.filterChipTextSecondary : styles.filterChipTextInactive,
-            ]}
-          >
-            Pauses & Silences
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          onPress={() => setHighlightRepeated(!highlightRepeated)}
-          style={[styles.filterChip, highlightRepeated && styles.filterChipActiveRose]}
-        >
-          <Text
-            style={[
-              styles.filterChipText,
-              highlightRepeated ? styles.filterChipTextRose : styles.filterChipTextInactive,
-            ]}
-          >
-            Repetitions
-          </Text>
-        </TouchableOpacity>
-      </View>
-
       {/* Synchronized Word Stream */}
       <View style={styles.transcriptCard}>
-        <ScrollView style={styles.scrollArea} contentContainerStyle={styles.textContainer}>
+        <ScrollView
+          style={styles.scrollArea}
+          contentContainerStyle={styles.textContainer}
+          nestedScrollEnabled
+          showsVerticalScrollIndicator
+        >
           {combinedItems.length === 0 ? (
             <Text style={styles.plainText}>{transcript || 'No transcript generated.'}</Text>
           ) : (
@@ -103,7 +58,8 @@ export function SynchronizedTranscript({
               if (item.type === 'pause') {
                 return (
                   <View key={`pause-${idx}`} style={styles.pausePill}>
-                    <Text style={styles.pauseText}>⏸ {item.data.duration.toFixed(1)}s pause</Text>
+                    <Pause size={10} color={Colors.dark.textSecondary} />
+                    <Text style={styles.pauseText}>{item.data.duration.toFixed(1)}s pause</Text>
                   </View>
                 );
               }
@@ -111,8 +67,8 @@ export function SynchronizedTranscript({
               const w = item.data;
               const isCurrentlyPlaying =
                 currentAudioPositionSec >= w.start && currentAudioPositionSec <= w.end + 0.15;
-              const isFiller = highlightFillers && w.is_filler;
-              const isRepeated = highlightRepeated && w.is_repeated;
+              const isFiller = w.is_filler;
+              const isRepeated = w.is_repeated;
 
               return (
                 <TouchableOpacity
@@ -151,59 +107,16 @@ const styles = StyleSheet.create({
   container: {
     marginVertical: Spacing.four,
   },
-  toggleRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: Spacing.two,
-    marginBottom: Spacing.three,
-  },
-  filterChip: {
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.one + 2,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: Colors.dark.border,
-    backgroundColor: Colors.dark.surface,
-  },
-  filterChipActiveWarning: {
-    backgroundColor: 'rgba(245, 158, 11, 0.15)',
-    borderColor: Colors.dark.warning,
-  },
-  filterChipActiveSecondary: {
-    backgroundColor: 'rgba(56, 189, 248, 0.15)',
-    borderColor: Colors.dark.accent,
-  },
-  filterChipActiveRose: {
-    backgroundColor: 'rgba(244, 63, 94, 0.15)',
-    borderColor: Colors.dark.danger,
-  },
-  filterChipText: {
-    ...Typography.bodySmall,
-    fontWeight: '600',
-  },
-  filterChipTextInactive: {
-    color: Colors.dark.textMuted,
-  },
-  filterChipTextWarning: {
-    color: Colors.dark.warning,
-  },
-  filterChipTextSecondary: {
-    color: Colors.dark.accent,
-  },
-  filterChipTextRose: {
-    color: Colors.dark.danger,
-  },
   transcriptCard: {
     backgroundColor: Colors.dark.surface,
     borderRadius: 16,
     borderWidth: 1,
     borderColor: Colors.dark.border,
     padding: Spacing.four,
-    minHeight: 180,
-    maxHeight: 280,
+    minHeight: 140,
   },
   scrollArea: {
-    flex: 1,
+    maxHeight: 240,
   },
   textContainer: {
     flexDirection: 'row',
@@ -240,7 +153,7 @@ const styles = StyleSheet.create({
   },
   wordTextPlaying: {
     color: Colors.dark.background,
-    fontWeight: '700',
+    fontFamily: Fonts.sansBold,
   },
   wordTextFiller: {
     color: '#fcd34d',
@@ -249,9 +162,12 @@ const styles = StyleSheet.create({
     color: '#fda4af',
   },
   pausePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
     backgroundColor: Colors.dark.surfaceElevated,
     paddingHorizontal: 8,
-    paddingVertical: 2,
+    paddingVertical: 3,
     borderRadius: 12,
     marginHorizontal: 3,
   },

@@ -22,6 +22,20 @@ export class TopicsService extends BaseApiService {
   async getTopicById(topicId: number): Promise<Topic> {
     return this.get<Topic>(`/topics/${topicId}`);
   }
+
+  async generateAiTopic(
+    userId: string,
+    preferredDifficulty?: TopicDifficulty | string,
+    preferredCategory?: string | null,
+    preferredFramework?: string | null
+  ): Promise<Topic> {
+    return this.post<Topic>('/topics/generate', {
+      user_id: userId,
+      preferred_difficulty: preferredDifficulty ?? null,
+      preferred_category: preferredCategory ?? null,
+      preferred_framework: preferredFramework ?? null,
+    });
+  }
 }
 
 export const topicsService = new TopicsService();

@@ -19,10 +19,27 @@ export interface FillerWordStat {
   timestamps: number[];
 }
 
+export interface ImprovementItem {
+  issue: string;
+  quote?: string | null;
+  start?: number | null;
+  end?: number | null;
+}
+
+export interface TranscriptAnalysisSegment {
+  label: string;
+  category: 'strength' | 'improve';
+  quote: string;
+  note?: string | null;
+  start?: number | null;
+  end?: number | null;
+}
+
 export interface SpeechEvaluation {
   id: string;
   session_id: string;
   overall_score: number;
+  overall_message?: string | null;
   clarity_score: number;
   structure_score: number;
   fluency_score: number;
@@ -41,9 +58,8 @@ export interface SpeechEvaluation {
   word_timings: WordTiming[];
   pauses: PauseInterval[];
   strengths: string[];
-  improvements: string[];
-  suggested_framework: string | null;
-  framework_advice: string | null;
+  improvements: (ImprovementItem | string)[];
+  transcript_analysis?: TranscriptAnalysisSegment[];
   comparison_to_previous: string | null;
 }
 

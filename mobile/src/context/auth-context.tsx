@@ -76,8 +76,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       await authService.syncGoogleUser({
         user_id: s.user.id,
         email: s.user.email ?? undefined,
-        full_name: s.user.user_metadata?.full_name ?? undefined,
-        avatar_url: s.user.user_metadata?.avatar_url ?? undefined,
+        full_name: s.user.user_metadata?.full_name ?? s.user.user_metadata?.name ?? undefined,
+        avatar_url: s.user.user_metadata?.avatar_url ?? s.user.user_metadata?.picture ?? undefined,
         access_token: s.access_token,
       });
     } catch {

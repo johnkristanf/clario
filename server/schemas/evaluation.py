@@ -23,6 +23,22 @@ class FillerWordStat(BaseModel):
     timestamps: list[float] = []
 
 
+class ImprovementItem(BaseModel):
+    issue: str
+    quote: str | None = None
+    start: float | None = None
+    end: float | None = None
+
+
+class TranscriptAnalysisSegment(BaseModel):
+    label: str
+    category: str = "improve"  # strength | improve
+    quote: str
+    note: str | None = None
+    start: float | None = None
+    end: float | None = None
+
+
 class SpeechEvaluationResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -31,6 +47,7 @@ class SpeechEvaluationResponse(BaseModel):
 
     # 7 Dimension Scores
     overall_score: int
+    overall_message: str | None = None
     clarity_score: int
     structure_score: int
     fluency_score: int
@@ -55,9 +72,8 @@ class SpeechEvaluationResponse(BaseModel):
 
     # AI Guidance
     strengths: list[str] = []
-    improvements: list[str] = []
-    suggested_framework: str | None = None
-    framework_advice: str | None = None
+    improvements: list[ImprovementItem | str] = []
+    transcript_analysis: list[TranscriptAnalysisSegment] = []
     comparison_to_previous: str | None = None
 
 

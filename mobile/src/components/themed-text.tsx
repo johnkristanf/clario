@@ -1,5 +1,5 @@
 import { Text, type TextProps, StyleSheet } from 'react-native';
-import { Colors, ThemeColor, Typography } from '@/constants/theme';
+import { Colors, Fonts, ThemeColor, Typography } from '@/constants/theme';
 
 export type ThemedTextProps = TextProps & {
   type?: 'default' | 'title' | 'defaultSemiBold' | 'subtitle' | 'link' | 'small' | 'code';
@@ -19,10 +19,10 @@ export function ThemedText({
 
 const styles = StyleSheet.create({
   default: Typography.bodyMedium,
-  defaultSemiBold: { ...Typography.bodyMedium, fontWeight: '600' },
+  defaultSemiBold: { ...Typography.bodyMedium, fontFamily: Fonts.sansSemiBold },
   title: Typography.titleLarge,
   subtitle: Typography.titleMedium,
   link: { ...Typography.bodyMedium, color: Colors.dark.accent },
   small: Typography.bodySmall,
-  code: { ...Typography.bodySmall, fontFamily: 'monospace' },
+  code: { ...Typography.bodySmall, fontFamily: Fonts.mono },
 });

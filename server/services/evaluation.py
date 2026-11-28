@@ -28,6 +28,7 @@ class EvaluationService:
         Evaluates speech across the 7 dimensions, combining Librosa acoustics and transcript.
         Calls OpenAI if key available, otherwise uses calibrated heuristic evaluator.
         """
+        result = None
         if settings.OPENAI_API_KEY:
             try:
                 result = await EvaluationService._call_openai(
@@ -39,17 +40,20 @@ class EvaluationService:
                     transcription_metrics=transcription_metrics,
                     previous_evaluation=previous_evaluation,
                 )
-                if result:
-                    return result
             except Exception as e:
                 print(f"[EvaluationService] OpenAI API error: {e}. Falling back to heuristic engine.")
 
-        return EvaluationService._heuristic_evaluation(
-            topic_prompt=topic_prompt,
-            transcript=transcript,
-            acoustic_metrics=acoustic_metrics,
-            transcription_metrics=transcription_metrics,
-            previous_evaluation=previous_evaluation,
+        if result is None:
+            result = EvaluationService._heuristic_evaluation(
+                topic_prompt=topic_prompt,
+                transcript=transcript,
+                acoustic_metrics=acoustic_metrics,
+                transcription_metrics=transcription_metrics,
+                previous_evaluation=previous_evaluation,
+            )
+
+        return EvaluationService._finalize_evaluation(
+            result, transcription_metrics.get("word_timings") or []
         )
 
     @staticmethod
@@ -90,7 +94,6 @@ class EvaluationService:
             instructions=system_prompt,
             input=user_content,
             text={"format": {"type": "json_object"}},
-            temperature=0.4,
         )
 
         content = response.output_text.strip()
@@ -161,24 +164,84 @@ class EvaluationService:
             + (confidence_score * 0.10)
         )
 
+        sentences = [
+            s.strip()
+            for s in re.split(r"(?<=[.!?])\s+", transcript.strip())
+            if s.strip()
+        ] or ([transcript.strip()] if transcript.strip() else [])
+
+        def _sentence_at(idx: int) -> str:
+            return sentences[min(idx, len(sentences) - 1)] if sentences else ""
+
+        filler_tokens = {"um", "uh", "er", "ah", "like", "literally", "actually", "basically", "so"}
+        filler_sentence = next(
+            (s for s in sentences if any(re.sub(r"[^\w]", "", w).lower() in filler_tokens for w in s.split())),
+            _sentence_at(1),
+        )
+        example_sentence = next(
+            (s for s in sentences if any(k in s.lower() for k in ("for example", "for instance", "because", "in my"))),
+            _sentence_at(2),
+        )
+
         strengths = [
             f"Strong relevance to the prompt with {relevance_score}% alignment.",
             f"Maintained an optimal speaking pace of {wpm} WPM.",
-            f"Vocal steadiness and inflection provided natural confidence."
+            "Vocal steadiness and inflection provided natural confidence.",
         ]
 
         improvements = []
         if filler_count > 2:
-            improvements.append(f"Noticed {filler_count} filler words during transitional phrases.")
+            improvements.append({
+                "issue": f"Noticed {filler_count} filler words interrupting transitional phrasing.",
+                "quote": filler_sentence,
+            })
         else:
-            improvements.append("Smooth transition between opening and body thoughts.")
+            improvements.append({
+                "issue": "Tighten transitional phrasing so each clause advances your core point.",
+                "quote": _sentence_at(1),
+            })
 
         if long_pause_dur > 1.5:
-            improvements.append(f"Detected {long_pause_dur}s of hesitation pauses; practice breathing through pauses.")
+            improvements.append({
+                "issue": f"Detected {long_pause_dur}s of hesitation pauses; pause silently instead of trailing off.",
+                "quote": _sentence_at(len(sentences) // 2),
+            })
         else:
-            improvements.append("Refine conclusion punchiness to finish with higher impact.")
+            improvements.append({
+                "issue": "Replace broad phrasing with a sharper outcome or specific detail.",
+                "quote": _sentence_at(len(sentences) - 1),
+            })
 
-        improvements.append("Strengthen intermediate assertions using the PREP framework.")
+        transcript_analysis = []
+        if sentences:
+            transcript_analysis.append({
+                "label": "Opening — clear" if clarity_score >= 70 else "Opening — broad",
+                "category": "strength" if clarity_score >= 70 else "improve",
+                "quote": sentences[0],
+                "note": "" if clarity_score >= 70 else "Lead with your direct claim in the first sentence.",
+            })
+        if len(sentences) >= 2:
+            transcript_analysis.append({
+                "label": "Vague explanation" if filler_count <= 2 else "Filler phrasing",
+                "category": "improve",
+                "quote": filler_sentence if filler_count > 0 else sentences[1],
+                "note": "Suggestion: Replace abstract phrases with a concrete action, outcome, or example.",
+            })
+        if len(sentences) >= 3:
+            has_example = any(k in example_sentence.lower() for k in ("for example", "for instance", "because", "in my"))
+            transcript_analysis.append({
+                "label": "Strong example" if has_example else "Repeated idea",
+                "category": "strength" if has_example else "improve",
+                "quote": example_sentence,
+                "note": "This makes your reasoning tangible." if has_example else "Advance the argument with fresh evidence instead of restating the claim.",
+            })
+        if len(sentences) >= 4:
+            transcript_analysis.append({
+                "label": "Closing takeaway" if structure_score >= 70 else "Abrupt ending",
+                "category": "strength" if structure_score >= 70 else "improve",
+                "quote": sentences[-1],
+                "note": "Ties your main point back to the prompt." if structure_score >= 70 else "End with a decisive takeaway instead of trailing off.",
+            })
 
         comparison = None
         if previous_evaluation:
@@ -187,8 +250,16 @@ class EvaluationService:
             direction = "increased" if diff >= 0 else "adjusted"
             comparison = f"Overall score {direction} by {abs(diff)} points compared to your last session. Fluency and structure show steady growth."
 
-        return {
+        if overall_score >= 80:
+            overall_message = f"Strong articulation at {wpm} WPM with clear structure and relevant support."
+        elif overall_score >= 65:
+            overall_message = f"Solid delivery at {wpm} WPM; tightening transitions and filler phrasing will sharpen clarity."
+        else:
+            overall_message = "Good practice round; focus on anchoring one clear point and reducing hesitation pauses."
+
+        result = {
             "overall_score": overall_score,
+            "overall_message": overall_message,
             "clarity_score": clarity_score,
             "structure_score": structure_score,
             "fluency_score": fluency_score,
@@ -198,10 +269,122 @@ class EvaluationService:
             "confidence_score": confidence_score,
             "strengths": strengths,
             "improvements": improvements,
-            "suggested_framework": "PREP Framework (Point, Reason, Example, Point)",
-            "framework_advice": "State your direct Point immediately, explain the Reason with 'because', provide a concrete Example from real life, and restate your Point firmly.",
+            "transcript_analysis": transcript_analysis,
             "comparison_to_previous": comparison,
         }
+        return EvaluationService._finalize_evaluation(
+            result, transcription_metrics.get("word_timings") or []
+        )
+
+    @staticmethod
+    def _tokenize(text: str) -> list[str]:
+        return [tok for tok in (re.sub(r"[^\w]", "", w).lower() for w in text.split()) if tok]
+
+    @staticmethod
+    def _match_quote_timing(quote: str | None, word_timings: list[dict]) -> tuple[float | None, float | None]:
+        """Find best matching (start, end) seconds in word_timings for a transcript quote."""
+        if not quote or not word_timings:
+            return None, None
+
+        wt_words = [
+            w.get("word") or re.sub(r"[^\w]", "", str(w.get("punctuated_word", ""))).lower()
+            for w in word_timings
+        ]
+        segments = [seg.strip() for seg in re.split(r"\.{3,}|…", quote) if seg.strip()]
+        first_tokens = EvaluationService._tokenize(segments[0] if segments else quote)
+        if not first_tokens:
+            return None, None
+
+        anchor = first_tokens[: min(len(first_tokens), 6)]
+        start_idx: int | None = None
+
+        # Exact contiguous anchor match first
+        for i in range(len(wt_words) - len(anchor) + 1):
+            if wt_words[i : i + len(anchor)] == anchor:
+                start_idx = i
+                break
+
+        # Fuzzy window fallback when transcription punctuation/contractions differ slightly
+        if start_idx is None:
+            win = len(anchor)
+            anchor_set = set(anchor)
+            best_ratio = 0.0
+            for i in range(max(len(wt_words) - win + 1, 1)):
+                slice_words = wt_words[i : i + win]
+                overlap = sum(1 for w in slice_words if w in anchor_set)
+                ratio = overlap / len(anchor)
+                if ratio > best_ratio and ratio >= 0.6:
+                    best_ratio = ratio
+                    start_idx = i
+
+        if start_idx is None:
+            return None, None
+
+        end_idx = min(start_idx + len(first_tokens) - 1, len(word_timings) - 1)
+        if len(segments) > 1:
+            last_tokens = EvaluationService._tokenize(segments[-1])
+            tail = last_tokens[-min(len(last_tokens), 4) :] if last_tokens else []
+            if tail:
+                for j in range(start_idx, len(wt_words) - len(tail) + 1):
+                    if wt_words[j : j + len(tail)] == tail:
+                        end_idx = j + len(tail) - 1
+                        break
+
+        return (
+            round(float(word_timings[start_idx].get("start", 0.0)), 2),
+            round(float(word_timings[end_idx].get("end", 0.0)), 2),
+        )
+
+    @staticmethod
+    def _finalize_evaluation(result: dict, word_timings: list[dict]) -> dict:
+        """Normalizes improvements and transcript_analysis and attaches audio timestamps."""
+        result.pop("suggested_framework", None)
+        result.pop("framework_advice", None)
+        if "overall_message" in result and result["overall_message"] is not None:
+            result["overall_message"] = str(result["overall_message"]).strip() or None
+
+        normalized_improvements = []
+        for item in result.get("improvements") or []:
+            if isinstance(item, dict):
+                issue = str(item.get("issue") or item.get("text") or "").strip()
+                quote = str(item.get("quote") or "").strip() or None
+            else:
+                issue = str(item).strip()
+                quote = None
+            if not issue:
+                continue
+            start, end = EvaluationService._match_quote_timing(quote, word_timings)
+            normalized_improvements.append({
+                "issue": issue,
+                "quote": quote,
+                "start": start,
+                "end": end,
+            })
+        result["improvements"] = normalized_improvements
+
+        normalized_analysis = []
+        for seg in result.get("transcript_analysis") or []:
+            if not isinstance(seg, dict):
+                continue
+            label = str(seg.get("label") or "").strip()
+            quote = str(seg.get("quote") or "").strip()
+            if not label or not quote:
+                continue
+            raw_cat = str(seg.get("category") or "improve").lower()
+            category = "strength" if raw_cat in ("strength", "positive", "good") else "improve"
+            note = str(seg.get("note") or "").strip() or None
+            start, end = EvaluationService._match_quote_timing(quote, word_timings)
+            normalized_analysis.append({
+                "label": label,
+                "category": category,
+                "quote": quote,
+                "note": note,
+                "start": start,
+                "end": end,
+            })
+        result["transcript_analysis"] = normalized_analysis
+
+        return result
 
 
 evaluation_service = EvaluationService()

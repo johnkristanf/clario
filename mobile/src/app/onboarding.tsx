@@ -10,7 +10,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Sparkles, Activity, Target, TrendingUp, ArrowRight } from 'lucide-react-native';
-import { Colors, Spacing, Typography, MinTouchTarget } from '@/constants/theme';
+import { Colors, Fonts, Spacing, Typography, MinTouchTarget } from '@/constants/theme';
 import { useAuth } from '@/context/auth-context';
 import { markOnboardingCompleted } from '@/services/onboarding';
 
@@ -20,8 +20,8 @@ const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const SLIDES = [
   {
     Icon: Sparkles,
-    color: '#38bdf8', // sky-400
-    bg: 'rgba(56, 189, 248, 0.12)',
+    color: '#60a5fa', // blue-400
+    bg: 'rgba(96, 165, 250, 0.12)',
     badgeText: 'DIMENSION SCORING',
     title: 'AI Speech\nEvaluation',
     description:
@@ -258,7 +258,7 @@ const styles = StyleSheet.create({
   skipText: {
     ...Typography.bodyMedium,
     color: Colors.dark.textSecondary,
-    fontWeight: '500',
+    fontFamily: Fonts.sansMedium,
   },
 
   // Slide
@@ -300,15 +300,15 @@ const styles = StyleSheet.create({
   pillText: {
     ...Typography.labelSmall,
     fontSize: 10,
-    fontWeight: '700',
+    fontFamily: Fonts.sansBold,
     letterSpacing: 0.8,
   },
   slideTitle: {
-    fontSize: 32,
-    fontWeight: '800',
+    fontFamily: Fonts.display,
+    fontSize: 34,
     color: Colors.dark.text,
     textAlign: 'center',
-    lineHeight: 38,
+    lineHeight: 40,
     letterSpacing: -0.4,
     includeFontPadding: false,
   },
@@ -343,6 +343,6 @@ const styles = StyleSheet.create({
   btnLabel: {
     ...Typography.titleSmall,
     color: Colors.dark.background,
-    fontWeight: '700',
+    fontFamily: Fonts.sansBold,
   },
 });

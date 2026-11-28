@@ -93,6 +93,7 @@ class PipelineService:
             speech_eval = SpeechEvaluation(
                 session_id=session_id,
                 overall_score=evaluation_result.get("overall_score", 75),
+                overall_message=evaluation_result.get("overall_message"),
                 clarity_score=evaluation_result.get("clarity_score", 75),
                 structure_score=evaluation_result.get("structure_score", 75),
                 fluency_score=evaluation_result.get("fluency_score", 75),
@@ -115,8 +116,9 @@ class PipelineService:
                 # AI Guidance
                 strengths=evaluation_result.get("strengths", []),
                 improvements=evaluation_result.get("improvements", []),
-                suggested_framework=evaluation_result.get("suggested_framework", "PREP Framework"),
-                framework_advice=evaluation_result.get("framework_advice", ""),
+                transcript_analysis=evaluation_result.get("transcript_analysis", []),
+                suggested_framework=None,
+                framework_advice=None,
                 comparison_to_previous=evaluation_result.get("comparison_to_previous"),
             )
 

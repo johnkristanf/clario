@@ -14,3 +14,5 @@ Acoustic Metrics:
 - Vocal Steadiness Score: {vocal_steadiness_score}/100
 
 Previous Session: {previous_session}
+
+Respond with valid JSON matching the requested schema.

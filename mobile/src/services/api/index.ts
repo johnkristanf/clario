@@ -45,6 +45,7 @@ export const Api = {
   uploadSpeechSession: sessionsService.uploadSpeechSession.bind(sessionsService),
   getSessionDetails: sessionsService.getSessionDetails.bind(sessionsService),
   getUserHistory: sessionsService.getUserHistory.bind(sessionsService),
+  getUserMetrics: sessionsService.getUserMetrics.bind(sessionsService),
 
   // Evaluations domain
   pollEvaluationStatus: evaluationsService.pollEvaluationStatus.bind(evaluationsService),

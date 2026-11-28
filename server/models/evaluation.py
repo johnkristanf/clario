@@ -14,6 +14,7 @@ class SpeechEvaluation(Base, TimestampMixin):
 
     # 7 Dimension Scores (0-100)
     overall_score: Mapped[int] = mapped_column(Integer, default=0)
+    overall_message: Mapped[str | None] = mapped_column(Text, nullable=True)
     clarity_score: Mapped[int] = mapped_column(Integer, default=0)
     structure_score: Mapped[int] = mapped_column(Integer, default=0)
     fluency_score: Mapped[int] = mapped_column(Integer, default=0)
@@ -38,8 +39,9 @@ class SpeechEvaluation(Base, TimestampMixin):
 
     # Structured AI Feedback & Guidance (OpenAI)
     strengths: Mapped[list[str]] = mapped_column(JSON, default=list)
-    improvements: Mapped[list[str]] = mapped_column(JSON, default=list)
-    suggested_framework: Mapped[str | None] = mapped_column(String(128), default="PREP Framework")
+    improvements: Mapped[list[Any]] = mapped_column(JSON, default=list)
+    transcript_analysis: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    suggested_framework: Mapped[str | None] = mapped_column(String(128), nullable=True, default=None)
     framework_advice: Mapped[str | None] = mapped_column(Text, nullable=True)
     comparison_to_previous: Mapped[str | None] = mapped_column(Text, nullable=True)
 

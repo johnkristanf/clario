@@ -1,12 +1,14 @@
 import React from 'react';
 import { View, StyleSheet, TouchableOpacity, Text } from 'react-native';
-import { Colors, Spacing, Typography } from '@/constants/theme';
+import { Play, Pause } from 'lucide-react-native';
+import { Colors, Spacing, Typography, MinTouchTarget } from '@/constants/theme';
 
 interface AudioWaveformProps {
   currentPositionSec: number;
   totalDurationSec: number;
   isPlaying: boolean;
   onSeek: (positionSec: number) => void;
+  onTogglePlay?: () => void;
   waveformData?: number[];
 }
 
@@ -15,6 +17,7 @@ export function AudioWaveform({
   totalDurationSec,
   isPlaying,
   onSeek,
+  onTogglePlay,
   waveformData,
 }: AudioWaveformProps) {
   // Generate 36 realistic waveform heights if not provided
@@ -75,11 +78,33 @@ export function AudioWaveform({
         })}
       </View>
 
-      {/* Time indicators */}
-      <View style={styles.timeRow}>
-        <Text style={styles.timeText}>{formatTime(currentPositionSec)}</Text>
-        <Text style={styles.timeText}>{countdownText}</Text>
-      </View>
+      {/* Time & Transport Controls */}
+      {onTogglePlay ? (
+        <View style={styles.transportRow}>
+          <TouchableOpacity
+            style={styles.playButton}
+            activeOpacity={0.8}
+            onPress={onTogglePlay}
+            accessibilityRole="button"
+            accessibilityLabel={isPlaying ? 'Pause speech' : 'Play speech'}
+          >
+            {isPlaying ? (
+              <Pause size={18} color={Colors.dark.background} fill={Colors.dark.background} />
+            ) : (
+              <Play size={18} color={Colors.dark.background} fill={Colors.dark.background} />
+            )}
+          </TouchableOpacity>
+
+          <Text style={styles.timeText}>
+            {formatTime(currentPositionSec)} / {formatTime(totalDurationSec)}
+          </Text>
+        </View>
+      ) : (
+        <View style={styles.timeRow}>
+          <Text style={styles.timeText}>{formatTime(currentPositionSec)}</Text>
+          <Text style={styles.timeText}>{countdownText}</Text>
+        </View>
+      )}
     </View>
   );
 }
@@ -114,6 +139,21 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     marginTop: Spacing.two,
+  },
+  transportRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.three,
+    marginTop: Spacing.three,
+  },
+  playButton: {
+    width: MinTouchTarget,
+    height: MinTouchTarget,
+    borderRadius: MinTouchTarget / 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Colors.dark.text,
   },
   timeText: {
     ...Typography.labelSmall,
