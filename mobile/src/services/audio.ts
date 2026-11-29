@@ -80,9 +80,12 @@ class AudioService {
     if (!this.recorder) return null;
 
     try {
+      // Wall-clock elapsed is the most reliable source; recorder.currentTime can
+      // overshoot by 1-2 s due to encoder flush frames added after stop() is called.
       const elapsed = this.recordingStartTime > 0 ? (Date.now() - this.recordingStartTime) / 1000 : 0;
       const recTime = this.recorder.currentTime || 0;
-      this.recordedDurationSec = Math.max(recTime, elapsed);
+      // Use the smaller of the two to avoid the encoder-tail overshoot.
+      this.recordedDurationSec = elapsed > 0 ? elapsed : recTime;
 
       await this.recorder.stop();
       const uri = this.recorder.uri;

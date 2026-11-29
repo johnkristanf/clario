@@ -63,8 +63,8 @@ export default function HistoryScreen() {
     async (silent = false, daysOverride?: number | null) => {
       const targetDays = daysOverride !== undefined ? daysOverride : rangeDays;
       try {
-        if (!silent) setLoadError(false);
         const uid = await getOrCreateUserId();
+        if (!silent) setLoadError(false);
         const [histRes, metricsRes] = await Promise.all([
           sessionsService.getUserHistory(uid),
           sessionsService.getUserMetrics(uid, targetDays),
@@ -84,7 +84,7 @@ export default function HistoryScreen() {
   );
 
   useEffect(() => {
-    loadDashboard();
+    void Promise.resolve().then(() => loadDashboard());
   }, [loadDashboard]);
 
   useFocusEffect(
@@ -318,6 +318,16 @@ export default function HistoryScreen() {
 
                 <View style={[styles.chartsStack, metricsLoading && styles.chartsLoading]}>
                   <MetricChartCard
+                    title="Overall Score"
+                    icon={<Star size={16} color={Colors.dark.warning} />}
+                    variant="line"
+                    color={Colors.dark.warning}
+                    data={overallScoreSeries}
+                    fixedMax={100}
+                    formatValue={(v) => `${Math.round(v)} / 100`}
+                    emptyMessage="No evaluated sessions in this range."
+                  />
+                  <MetricChartCard
                     title="Practice Minutes"
                     variant="bar"
                     color={Colors.dark.accent}
@@ -333,16 +343,6 @@ export default function HistoryScreen() {
                     data={wpmSeries}
                     formatValue={(v) => `${Math.round(v)} WPM`}
                     emptyMessage="No speaking pace evaluations in this range."
-                  />
-                  <MetricChartCard
-                    title="Overall Score"
-                    icon={<Star size={16} color={Colors.dark.warning} />}
-                    variant="line"
-                    color={Colors.dark.warning}
-                    data={overallScoreSeries}
-                    fixedMax={100}
-                    formatValue={(v) => `${Math.round(v)} / 100`}
-                    emptyMessage="No evaluated sessions in this range."
                   />
                   <MetricChartCard
                     title="Clarity Score"

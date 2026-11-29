@@ -1,0 +1,812 @@
+[
+  {
+    "category": "Self-expression",
+    "title": "Recent Learning",
+    "prompt": "Describe something you have learned recently and how it changed your perspective.",
+    "difficulty": "Beginner",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "PREP Framework (Point, Reason, Example, Point)"
+  },
+  {
+    "category": "Self-expression",
+    "title": "My Morning Ritual",
+    "prompt": "Walk us through your morning routine and explain one habit that you believe sets up your day for success.",
+    "difficulty": "Beginner",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Chronological Narration with a Takeaway"
+  },
+  {
+    "category": "Self-expression",
+    "title": "A Place That Shaped Me",
+    "prompt": "Describe a physical place — a city, a room, a street — that has had a lasting impact on who you are.",
+    "difficulty": "Beginner",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Sense-Memory Narration (Describe, Feel, Reflect)"
+  },
+  {
+    "category": "Self-expression",
+    "title": "The Skill I'm Proud Of",
+    "prompt": "Talk about one skill you have developed and why you believe it matters beyond just the technical ability.",
+    "difficulty": "Beginner",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "PREP Framework (Point, Reason, Example, Point)"
+  },
+  {
+    "category": "Self-expression",
+    "title": "What Energy I Bring",
+    "prompt": "How would your closest friends describe the energy you bring to a room, and do you agree with that assessment?",
+    "difficulty": "Beginner",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Perspective Contrast (Their View, My View, Common Ground)"
+  },
+  {
+    "category": "Self-expression",
+    "title": "My Relationship With Failure",
+    "prompt": "How do you personally process and recover from setbacks, and what internal script do you rely on?",
+    "difficulty": "Beginner",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Reflect, Reframe, Resolve"
+  },
+  {
+    "category": "Self-expression",
+    "title": "Introvert or Extrovert?",
+    "prompt": "Do you identify as an introvert, extrovert, or something in between? Explain how this shapes your communication style.",
+    "difficulty": "Beginner",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Define, Evidence, Implication"
+  },
+  {
+    "category": "Self-expression",
+    "title": "My Communication Blind Spot",
+    "prompt": "What is one communication habit or pattern you are actively trying to improve, and what triggered your awareness of it?",
+    "difficulty": "Beginner",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Awareness, Cause, Current Action"
+  },
+  {
+    "category": "Self-expression",
+    "title": "Defining Moment",
+    "prompt": "Reflect on a book, movie, or conversation that reshaped one of your core beliefs.",
+    "difficulty": "Intermediate",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "STAR Method (Situation, Task, Action, Result)"
+  },
+  {
+    "category": "Self-expression",
+    "title": "Values Under Pressure",
+    "prompt": "Describe a time when your personal values were tested by external pressure and how you resolved the tension.",
+    "difficulty": "Intermediate",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "STAR Method (Situation, Task, Action, Result)"
+  },
+  {
+    "category": "Self-expression",
+    "title": "A Chapter I Would Rewrite",
+    "prompt": "If you could revisit one period of your life with the perspective you have now, what would you do differently and why?",
+    "difficulty": "Intermediate",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Counterfactual Narration (What Was, What Could Be, What It Teaches)"
+  },
+  {
+    "category": "Self-expression",
+    "title": "The Art of Listening",
+    "prompt": "Do you consider yourself a good listener? What does genuinely listening look like in your life versus in theory?",
+    "difficulty": "Intermediate",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Claim, Evidence, Gap Analysis"
+  },
+  {
+    "category": "Self-expression",
+    "title": "My Relationship With Ambition",
+    "prompt": "How has your definition of ambition evolved, and what does healthy ambition look like to you today?",
+    "difficulty": "Intermediate",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Before-After-Now Reflection"
+  },
+  {
+    "category": "Self-expression",
+    "title": "Personal Creed",
+    "prompt": "If you had to distill your personal philosophy on work and life into three rules, what are they?",
+    "difficulty": "Advanced",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Rule of Three (Introduction, 3 Pillars, Synthesis)"
+  },
+  {
+    "category": "Self-expression",
+    "title": "Letter to My Future Self",
+    "prompt": "Compose a spoken letter to yourself ten years from now. What do you want future-you to have understood, built, or let go of?",
+    "difficulty": "Advanced",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Direct Address Narration with Thematic Anchors"
+  },
+  {
+    "category": "Self-expression",
+    "title": "The Paradox I Live",
+    "prompt": "Identify a central paradox in your personality or beliefs — two things that seem contradictory but are both true about you.",
+    "difficulty": "Advanced",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Dialectical Self-Portrait (Thesis, Antithesis, Integration)"
+  },
+  {
+    "category": "Critical thinking",
+    "title": "Information Overload",
+    "prompt": "Are modern notification streams degrading deep critical thinking across society?",
+    "difficulty": "Beginner",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "PREP Framework (Point, Reason, Example, Point)"
+  },
+  {
+    "category": "Critical thinking",
+    "title": "Social Media and Truth",
+    "prompt": "Has social media made it easier or harder for ordinary people to find accurate information? Defend your view.",
+    "difficulty": "Beginner",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "PREP Framework (Point, Reason, Example, Point)"
+  },
+  {
+    "category": "Critical thinking",
+    "title": "School Teaches Obedience",
+    "prompt": "Do traditional school systems prepare students for independent thinking, or are they designed to produce compliance?",
+    "difficulty": "Beginner",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Claim, Counter, Resolution"
+  },
+  {
+    "category": "Critical thinking",
+    "title": "AI and Creativity",
+    "prompt": "Is artificial intelligence making people less creative or expanding human capability?",
+    "difficulty": "Intermediate",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Dialectical Method (Thesis, Antithesis, Synthesis)"
+  },
+  {
+    "category": "Critical thinking",
+    "title": "The Ethics of Convenience",
+    "prompt": "Modern technology optimizes for convenience. At what point does convenience begin to erode human agency and resilience?",
+    "difficulty": "Intermediate",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Spectrum Analysis (Benefit → Tipping Point → Cost)"
+  },
+  {
+    "category": "Critical thinking",
+    "title": "Cancel Culture",
+    "prompt": "Is public social accountability a healthy form of justice, or does it bypass due process and nuance?",
+    "difficulty": "Intermediate",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Steel-Manning (Best Case For, Best Case Against, Your Synthesis)"
+  },
+  {
+    "category": "Critical thinking",
+    "title": "Algorithmic Decision-Making",
+    "prompt": "Should algorithms be permitted to make life-altering decisions in medicine or judicial bail?",
+    "difficulty": "Advanced",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Toulmin Argument Model (Claim, Grounds, Warrant, Rebuttal)"
+  },
+  {
+    "category": "Critical thinking",
+    "title": "The Illusion of Objectivity",
+    "prompt": "Can any human institution — journalism, science, or law — ever be truly objective? What does the impossibility of neutrality mean for society?",
+    "difficulty": "Advanced",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Epistemic Critique (Claim, Structural Flaw, Implication, Reform)"
+  },
+  {
+    "category": "Critical thinking",
+    "title": "Progress Without Ethics",
+    "prompt": "Is technological progress ethically neutral, or does the direction of innovation reflect the moral choices of those who fund it?",
+    "difficulty": "Advanced",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Toulmin Argument Model (Claim, Grounds, Warrant, Rebuttal)"
+  },
+  {
+    "category": "Problem-solving",
+    "title": "Public Transportation",
+    "prompt": "How would you improve public transportation and reduce congestion in your city?",
+    "difficulty": "Beginner",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Problem-Solution-Impact Framework"
+  },
+  {
+    "category": "Problem-solving",
+    "title": "Food Waste",
+    "prompt": "What practical steps could a household, a restaurant, or a city take to cut food waste by half within two years?",
+    "difficulty": "Beginner",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Problem-Solution-Impact Framework"
+  },
+  {
+    "category": "Problem-solving",
+    "title": "Improving Online Learning",
+    "prompt": "Many students struggle with online learning platforms. What three specific changes would make digital education more effective?",
+    "difficulty": "Beginner",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Triple Fix (Problem, Fix 1, Fix 2, Fix 3, Expected Outcome)"
+  },
+  {
+    "category": "Problem-solving",
+    "title": "Reducing Youth Unemployment",
+    "prompt": "What systemic approach would you take to reduce youth unemployment in a mid-sized developing city?",
+    "difficulty": "Intermediate",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Root-Cause Analysis + Intervention Map"
+  },
+  {
+    "category": "Problem-solving",
+    "title": "Mental Health at Work",
+    "prompt": "Design a practical, low-cost program a company of 100 employees could implement to meaningfully improve mental health outcomes.",
+    "difficulty": "Intermediate",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Human-Centered Design (Empathize, Define, Ideate, Prototype)"
+  },
+  {
+    "category": "Problem-solving",
+    "title": "Bridging Political Polarization",
+    "prompt": "Democratic societies are increasingly polarized. Propose a civic or institutional mechanism that could reduce division without suppressing disagreement.",
+    "difficulty": "Intermediate",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Stakeholder Tradeoff Analysis"
+  },
+  {
+    "category": "Problem-solving",
+    "title": "Affordable Housing",
+    "prompt": "Propose a sustainable strategy to address urban housing affordability without stifling growth.",
+    "difficulty": "Advanced",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Stakeholder Tradeoff Analysis"
+  },
+  {
+    "category": "Problem-solving",
+    "title": "Rethinking Global Supply Chains",
+    "prompt": "Recent crises exposed the fragility of global supply chains. What structural redesign would make them more resilient without sacrificing efficiency?",
+    "difficulty": "Advanced",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Systems Thinking (Nodes, Flows, Feedback Loops, Intervention Points)"
+  },
+  {
+    "category": "Problem-solving",
+    "title": "AI Governance Gap",
+    "prompt": "Governments are struggling to regulate AI development. Propose a governance framework that balances innovation with accountability.",
+    "difficulty": "Advanced",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Policy Design Canvas (Stakeholders, Incentives, Enforcement, Review)"
+  },
+  {
+    "category": "Storytelling",
+    "title": "A Difficult Decision",
+    "prompt": "Tell me about a difficult decision you had to make and what you learned from the outcome.",
+    "difficulty": "Beginner",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "STAR Method (Situation, Task, Action, Result)"
+  },
+  {
+    "category": "Storytelling",
+    "title": "My First Day",
+    "prompt": "Describe your first day in a new school, job, or city. What detail do you still remember vividly and why?",
+    "difficulty": "Beginner",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Sensory Anchoring (Scene, Feeling, Turning Point)"
+  },
+  {
+    "category": "Storytelling",
+    "title": "The Mentor Who Changed Me",
+    "prompt": "Tell a story about a person who taught you something you could not have learned from a book.",
+    "difficulty": "Beginner",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Character Narration (Who, What They Gave, How It Changed You)"
+  },
+  {
+    "category": "Storytelling",
+    "title": "The Overcoming Narrative",
+    "prompt": "Recount an unexpected failure that later turned out to be a valuable turning point.",
+    "difficulty": "Intermediate",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Hero's Journey in Miniature (Conflict, Pivot, Resolution)"
+  },
+  {
+    "category": "Storytelling",
+    "title": "The Stranger I Remember",
+    "prompt": "Recount a brief encounter with a stranger that left a lasting impression on how you see people.",
+    "difficulty": "Intermediate",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Vignette Narration (Scene, Exchange, Reflection)"
+  },
+  {
+    "category": "Storytelling",
+    "title": "An Unlikely Team",
+    "prompt": "Tell a story about working alongside people who were very different from you, and what made it work or not work.",
+    "difficulty": "Intermediate",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "STAR Method with Ensemble Focus"
+  },
+  {
+    "category": "Storytelling",
+    "title": "The Story Behind My Name",
+    "prompt": "Tell the story of your name — where it comes from, what it means to the people who gave it to you, and what it means to you now.",
+    "difficulty": "Intermediate",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Origin, Meaning, Identity Arc"
+  },
+  {
+    "category": "Storytelling",
+    "title": "The Pivot",
+    "prompt": "Tell the story of a moment when you radically changed direction in your life or career. What was the internal narrative that made the pivot possible?",
+    "difficulty": "Advanced",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Three-Act Narrative (Before, Break, After)"
+  },
+  {
+    "category": "Storytelling",
+    "title": "An Inheritance of Ideas",
+    "prompt": "What belief, habit, or worldview have you inherited from your family that you have consciously chosen to keep, and why?",
+    "difficulty": "Advanced",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Genealogy of Thought (Origin, Evolution, Personal Choice)"
+  },
+  {
+    "category": "Storytelling",
+    "title": "The Moment the Room Changed",
+    "prompt": "Tell a story about a conversation or presentation where you could feel the energy in the room shift. What caused it and what did it teach you?",
+    "difficulty": "Advanced",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Dramatic Tension Narration (Setup, Inflection, Aftermath)"
+  },
+  {
+    "category": "Professional communication",
+    "title": "Demystifying Tech",
+    "prompt": "Explain a complex technical concept (like cloud computing or APIs) to a non-technical person.",
+    "difficulty": "Beginner",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Analogy Bridge (Familiar Concept -> Bridge -> New Concept)"
+  },
+  {
+    "category": "Professional communication",
+    "title": "Giving Difficult Feedback",
+    "prompt": "Walk through how you would deliver critical but constructive feedback to a colleague whose work is below standard.",
+    "difficulty": "Beginner",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "SBI Model (Situation, Behavior, Impact)"
+  },
+  {
+    "category": "Professional communication",
+    "title": "Introducing Yourself",
+    "prompt": "Deliver a compelling 60-second professional introduction that goes beyond your job title and conveys what you actually care about.",
+    "difficulty": "Beginner",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Who I Am, What I Do, Why It Matters"
+  },
+  {
+    "category": "Professional communication",
+    "title": "Disagreeing Upward",
+    "prompt": "How would you professionally push back against a decision made by someone senior to you that you believe is wrong?",
+    "difficulty": "Intermediate",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "COIN Model (Context, Observation, Impact, Next Steps)"
+  },
+  {
+    "category": "Professional communication",
+    "title": "Communicating Uncertainty",
+    "prompt": "You are leading a project and your team is asking for a timeline you do not yet know. How do you communicate this without eroding trust?",
+    "difficulty": "Intermediate",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "What We Know, What We Don't, What We'll Do"
+  },
+  {
+    "category": "Professional communication",
+    "title": "Cross-Cultural Communication",
+    "prompt": "You are working with teammates from three different countries. What specific adjustments do you make to your communication style and why?",
+    "difficulty": "Intermediate",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Observe, Adapt, Verify"
+  },
+  {
+    "category": "Professional communication",
+    "title": "Executive Pitch",
+    "prompt": "Convince your company leadership to invest in modernizing internal communication tools.",
+    "difficulty": "Advanced",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Minto Pyramid Principle (Core Recommendation -> 3 Reasons -> Evidence)"
+  },
+  {
+    "category": "Professional communication",
+    "title": "Communicating a Crisis",
+    "prompt": "Your organization has just experienced a significant public failure. As spokesperson, craft and deliver a 90-second public response.",
+    "difficulty": "Advanced",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Acknowledge, Explain, Commit (AEC Framework)"
+  },
+  {
+    "category": "Professional communication",
+    "title": "Building Alignment Without Authority",
+    "prompt": "You need to get five stakeholders — with different incentives — to agree on a shared direction. How do you communicate to build that alignment?",
+    "difficulty": "Advanced",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Interest-Based Negotiation Narration"
+  },
+  {
+    "category": "Argumentation",
+    "title": "Should Voting Be Mandatory?",
+    "prompt": "Take a clear position on whether democratic governments should require all eligible citizens to vote.",
+    "difficulty": "Beginner",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "PREP Framework (Point, Reason, Example, Point)"
+  },
+  {
+    "category": "Argumentation",
+    "title": "Fast Fashion",
+    "prompt": "Should consumers bear more personal responsibility for the environmental impact of fast fashion, or is systemic change the only lever that matters?",
+    "difficulty": "Beginner",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "PREP Framework (Point, Reason, Example, Point)"
+  },
+  {
+    "category": "Argumentation",
+    "title": "Universal Basic Income",
+    "prompt": "Argue for or against the implementation of a Universal Basic Income in a modern economy.",
+    "difficulty": "Beginner",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Claim, Evidence, Counter, Rebuttal"
+  },
+  {
+    "category": "Argumentation",
+    "title": "Skills vs Degrees",
+    "prompt": "Should modern companies prioritize proven practical skills over formal academic degrees?",
+    "difficulty": "Intermediate",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "PREP Framework (Point, Reason, Example, Point)"
+  },
+  {
+    "category": "Argumentation",
+    "title": "Remote vs In-Office Work",
+    "prompt": "Argue whether full remote flexibility or mandatory in-office presence yields greater long-term innovation.",
+    "difficulty": "Intermediate",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Comparative Advantage Framework"
+  },
+  {
+    "category": "Argumentation",
+    "title": "The Four-Day Work Week",
+    "prompt": "Argue whether a four-day work week is a productivity strategy or a productivity myth.",
+    "difficulty": "Intermediate",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Evidence-Rebuttal-Synthesis"
+  },
+  {
+    "category": "Argumentation",
+    "title": "Data Privacy vs National Security",
+    "prompt": "When, if ever, should governments be permitted to access private citizen data in the name of national security?",
+    "difficulty": "Advanced",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Toulmin Argument Model (Claim, Grounds, Warrant, Rebuttal)"
+  },
+  {
+    "category": "Argumentation",
+    "title": "The Meritocracy Myth",
+    "prompt": "Is meritocracy a functional system of fair reward, or does it disguise structural inequality behind the language of personal responsibility?",
+    "difficulty": "Advanced",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Structural Critique (Ideal vs Reality vs Reform)"
+  },
+  {
+    "category": "Argumentation",
+    "title": "Open-Source vs Proprietary AI",
+    "prompt": "Should frontier AI models be open-sourced, or does open access to powerful AI create risks that outweigh the benefits of democratization?",
+    "difficulty": "Advanced",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Risk-Benefit Matrix Narration"
+  },
+  {
+    "category": "General knowledge",
+    "title": "Qualities of Leadership",
+    "prompt": "What truly makes a good leader during times of crisis and uncertainty?",
+    "difficulty": "Beginner",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Rule of Three (Vision, Empathy, Decisiveness)"
+  },
+  {
+    "category": "General knowledge",
+    "title": "What Makes a City Livable?",
+    "prompt": "Beyond wealth, what are the most important factors that make a city genuinely livable for its residents?",
+    "difficulty": "Beginner",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Rank and Justify (Top 3 Factors with Evidence)"
+  },
+  {
+    "category": "General knowledge",
+    "title": "The Value of History",
+    "prompt": "Why does studying history matter in an era of rapid technological change? What lessons remain relevant?",
+    "difficulty": "Beginner",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "PREP Framework (Point, Reason, Example, Point)"
+  },
+  {
+    "category": "General knowledge",
+    "title": "The Future of Education",
+    "prompt": "What fundamental change will higher education undergo over the next two decades?",
+    "difficulty": "Intermediate",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Trend Extrapolation & Synthesis"
+  },
+  {
+    "category": "General knowledge",
+    "title": "The Power of Language",
+    "prompt": "How does the language we use shape the thoughts we can think? Give a concrete example from your own experience or observation.",
+    "difficulty": "Intermediate",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Concept, Evidence, Personal Application"
+  },
+  {
+    "category": "General knowledge",
+    "title": "Space Exploration Priority",
+    "prompt": "Given pressing problems on Earth, is it morally justified to spend billions on space exploration? Build a coherent position.",
+    "difficulty": "Intermediate",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Moral Priority Framework (Need, Return, Alternative)"
+  },
+  {
+    "category": "General knowledge",
+    "title": "The Nature of Intelligence",
+    "prompt": "Beyond IQ and academic performance, how would you define intelligence? What does that definition imply about how we should educate people?",
+    "difficulty": "Advanced",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Definitional Analysis (Define, Evidence, Implication)"
+  },
+  {
+    "category": "General knowledge",
+    "title": "Moral Progress",
+    "prompt": "Has humanity made genuine moral progress over the past 200 years, or have we simply shifted which wrongs we are comfortable ignoring?",
+    "difficulty": "Advanced",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Historical Dialectic (Progress, Regression, Net Assessment)"
+  },
+  {
+    "category": "General knowledge",
+    "title": "The Economics of Attention",
+    "prompt": "Human attention has become an economic resource. What are the second- and third-order consequences of an economy built on capturing attention?",
+    "difficulty": "Advanced",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Systems Impact Analysis (Mechanism, First-Order, Second-Order, Reform)"
+  },
+  {
+    "category": "Spontaneous thinking",
+    "title": "Changing Society",
+    "prompt": "If you could change one fundamental norm in modern society overnight, what would it be and why?",
+    "difficulty": "Beginner",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "What If -> Why -> Ripple Effect"
+  },
+  {
+    "category": "Spontaneous thinking",
+    "title": "One Rule for Everyone",
+    "prompt": "If the entire world had to follow a single new rule for one year, what rule would have the greatest positive impact?",
+    "difficulty": "Beginner",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Propose, Justify, Anticipate Objection"
+  },
+  {
+    "category": "Spontaneous thinking",
+    "title": "Superpower for a Day",
+    "prompt": "If you had one unconventional superpower — not flight or strength, but something subtler — what would it be and how would you use it responsibly?",
+    "difficulty": "Beginner",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Define, Use, Constraint"
+  },
+  {
+    "category": "Spontaneous thinking",
+    "title": "The Time Capsule",
+    "prompt": "You are burying an artifact that represents the year 2026 for archaeologists in 3026. What is it?",
+    "difficulty": "Intermediate",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Symbolic Resonance -> Justification -> Legacy"
+  },
+  {
+    "category": "Spontaneous thinking",
+    "title": "Redesign a Common Object",
+    "prompt": "Pick an everyday object — a chair, a wallet, a school desk — and redesign it from scratch for the world of 2040.",
+    "difficulty": "Intermediate",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Problem, Insight, Design, Impact"
+  },
+  {
+    "category": "Spontaneous thinking",
+    "title": "The Trolley Problem, Updated",
+    "prompt": "An autonomous vehicle faces an unavoidable crash. It can save five strangers or its passenger. Who should it choose, and who should decide?",
+    "difficulty": "Intermediate",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Ethical Framework Comparison (Utilitarian, Deontological, Your Verdict)"
+  },
+  {
+    "category": "Spontaneous thinking",
+    "title": "The Alien Press Conference",
+    "prompt": "An alien civilization has made first contact and asked one human to explain what 'culture' means. You are that person. What do you say?",
+    "difficulty": "Advanced",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Define, Illustrate, Complexity Acknowledgment"
+  },
+  {
+    "category": "Spontaneous thinking",
+    "title": "Memory Is Unreliable — Does That Matter?",
+    "prompt": "Neuroscience shows that human memory is reconstructive and often inaccurate. What are the philosophical and practical consequences of this for identity, justice, and truth?",
+    "difficulty": "Advanced",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Fact, Implication Chain, Practical Response"
+  },
+  {
+    "category": "Spontaneous thinking",
+    "title": "The Last Human Skill",
+    "prompt": "As AI automates more cognitive and creative tasks, what is the one human capability that you believe will remain impossible to replicate, and why?",
+    "difficulty": "Advanced",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Claim, Structural Argument, Counter-Anticipation, Final Defense"
+  },
+  {
+    "category": "Problem-solving",
+    "title": "Rethinking Customer Support",
+    "prompt": "Describe how you would redesign a company's customer support experience from scratch to genuinely resolve frustration rather than manage it.",
+    "difficulty": "Beginner",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Problem-Solution-Impact Framework"
+  },
+  {
+    "category": "Storytelling",
+    "title": "An Object That Holds Memory",
+    "prompt": "Choose one physical object you own that carries a strong memory. Tell the story behind it and why you have kept it.",
+    "difficulty": "Intermediate",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Vignette Narration (Scene, Exchange, Reflection)"
+  },
+  {
+    "category": "General knowledge",
+    "title": "What Technology Cannot Fix",
+    "prompt": "Name a human problem that technology has consistently failed to solve and explain why you believe it resists technological solutions.",
+    "difficulty": "Intermediate",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Claim, Evidence, Gap Analysis"
+  },
+  {
+    "category": "Argumentation",
+    "title": "The 15-Minute City",
+    "prompt": "Argue whether the '15-minute city' urban planning model is a utopian ideal or an achievable blueprint for modern urban design.",
+    "difficulty": "Intermediate",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Comparative Advantage Framework"
+  },
+  {
+    "category": "Critical thinking",
+    "title": "The Paradox of Choice",
+    "prompt": "Research shows more options can make people less satisfied. Where do you draw the line between enough choice and overwhelming choice, and what should institutions do about it?",
+    "difficulty": "Advanced",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Spectrum Analysis (Benefit → Tipping Point → Cost)"
+  },
+  {
+    "category": "Self-expression",
+    "title": "What I Owe to My Roots",
+    "prompt": "How much of who you are today is a product of where you came from, and how much is a deliberate construction? Be specific.",
+    "difficulty": "Advanced",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Genealogy of Thought (Origin, Evolution, Personal Choice)"
+  },
+  {
+    "category": "Professional communication",
+    "title": "The Art of the No",
+    "prompt": "How do you professionally decline a request from a colleague or manager without damaging trust or closing the door to future collaboration?",
+    "difficulty": "Advanced",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "COIN Model (Context, Observation, Impact, Next Steps)"
+  },
+  {
+    "category": "Problem-solving",
+    "title": "Fixing Remote Team Coordination",
+    "prompt": "Remote teams often suffer from coordination failures that go unnoticed until a deadline. Design a lightweight system to surface these issues early.",
+    "difficulty": "Advanced",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Human-Centered Design (Empathize, Define, Ideate, Prototype)"
+  },
+  {
+    "category": "Spontaneous thinking",
+    "title": "The Unexpected Expert",
+    "prompt": "You are unexpectedly asked to deliver a 2-minute expert talk on a subject you know nothing about. What is the subject and how do you navigate it?",
+    "difficulty": "Advanced",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Define, Illustrate, Complexity Acknowledgment"
+  },
+  {
+    "category": "Argumentation",
+    "title": "Intellectual Property in the Age of AI",
+    "prompt": "Should AI-generated content be eligible for copyright protection? Build a principled position and defend it against the strongest counterargument.",
+    "difficulty": "Advanced",
+    "prep_time_seconds": 30,
+    "speaking_time_seconds": 120,
+    "suggested_framework": "Toulmin Argument Model (Claim, Grounds, Warrant, Rebuttal)"
+  }
+]

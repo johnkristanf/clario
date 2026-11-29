@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -86,12 +86,12 @@ export default function OnboardingScreen() {
   const [index, setIndex] = useState(0);
 
   // Transitions & springs
-  const opacity = useRef(new Animated.Value(0)).current;
-  const translateY = useRef(new Animated.Value(20)).current;
-  const iconScale = useRef(new Animated.Value(0.6)).current;
-  const haloOpacity = useRef(new Animated.Value(0.3)).current;
+  const [opacity] = useState(() => new Animated.Value(0));
+  const [translateY] = useState(() => new Animated.Value(20));
+  const [iconScale] = useState(() => new Animated.Value(0.6));
+  const [haloOpacity] = useState(() => new Animated.Value(0.3));
 
-  const animateIn = () => {
+  const animateIn = useCallback(() => {
     opacity.setValue(0);
     translateY.setValue(20);
     iconScale.setValue(0.6);
@@ -120,11 +120,11 @@ export default function OnboardingScreen() {
         useNativeDriver: true,
       }),
     ]).start();
-  };
+  }, [opacity, translateY, iconScale, haloOpacity]);
 
   useEffect(() => {
     animateIn();
-  }, [index]);
+  }, [index, animateIn]);
 
   const advance = () => {
     Animated.parallel([

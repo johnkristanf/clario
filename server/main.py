@@ -51,7 +51,7 @@ app.include_router(evaluations.router, prefix=settings.API_V1_STR)
 app.include_router(auth.router, prefix=settings.API_V1_STR)
 
 
-@app.get("/")
+@app.get("/health")
 def root():
     return {
         "app": "Clario API",

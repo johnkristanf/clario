@@ -75,7 +75,7 @@ export default function ProfileScreen() {
   const [loadingStats, setLoadingStats] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [statsError, setStatsError] = useState(false);
-  const [avatarError, setAvatarError] = useState(false);
+  const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
   const [signingIn, setSigningIn] = useState(false);
 
   const userName =
@@ -89,15 +89,12 @@ export default function ProfileScreen() {
     user?.user_metadata?.picture ||
     dbUser?.avatar_url ||
     null;
-
-  useEffect(() => {
-    setAvatarError(false);
-  }, [avatarUrl]);
+  const avatarError = !!avatarUrl && failedAvatarUrl === avatarUrl;
 
   const loadProfileData = useCallback(async (silent = false) => {
     try {
-      if (!silent) setStatsError(false);
       const uid = await getOrCreateUserId();
+      if (!silent) setStatsError(false);
       const [historyRes, meRes] = await Promise.allSettled([
         sessionsService.getUserHistory(uid),
         authService.getMe(uid),
@@ -122,7 +119,7 @@ export default function ProfileScreen() {
   }, []);
 
   useEffect(() => {
-    loadProfileData();
+    void Promise.resolve().then(() => loadProfileData());
   }, [loadProfileData]);
 
   useFocusEffect(
@@ -286,7 +283,7 @@ export default function ProfileScreen() {
                 contentFit="cover"
                 transition={200}
                 accessibilityLabel={`${userName} profile photo`}
-                onError={() => setAvatarError(true)}
+                onError={() => setFailedAvatarUrl(avatarUrl)}
               />
             ) : initials ? (
               <Text style={styles.avatarInitials}>{initials}</Text>

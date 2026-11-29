@@ -77,13 +77,15 @@ export default function SessionScreen() {
   }, []);
 
   // 1. Preparation Countdown
+  const startSpeakingSessionRef = useRef<() => void>(() => {});
+
   useEffect(() => {
     if (stage === 'prep') {
       prepIntervalRef.current = setInterval(() => {
         setPrepTimeLeft((prev) => {
           if (prev <= 1) {
             clearInterval(prepIntervalRef.current);
-            startSpeakingSession();
+            startSpeakingSessionRef.current();
             return 0;
           }
           return prev - 1;
@@ -97,6 +99,8 @@ export default function SessionScreen() {
   }, [stage]);
 
   // Transition from Prep to Speaking
+  const finishSpeakingSessionRef = useRef<() => void>(() => {});
+
   const startSpeakingSession = async () => {
     if (prepIntervalRef.current) clearInterval(prepIntervalRef.current);
 
@@ -123,7 +127,7 @@ export default function SessionScreen() {
         setSpeakingTimeLeft((prev) => {
           if (prev <= 1) {
             clearInterval(speakingIntervalRef.current);
-            finishSpeakingSession();
+            finishSpeakingSessionRef.current();
             return 0;
           }
           return prev - 1;
@@ -163,6 +167,11 @@ export default function SessionScreen() {
     }
   };
 
+  useEffect(() => {
+    startSpeakingSessionRef.current = startSpeakingSession;
+    finishSpeakingSessionRef.current = finishSpeakingSession;
+  });
+
   // Play / Pause Review Audio
   const togglePlayReview = async () => {
     if (!recordedUri) return;
@@ -178,9 +187,9 @@ export default function SessionScreen() {
         setIsPlayingReview(true);
         await audioService.playSound(recordedUri, (status) => {
           setReviewPositionSec(status.positionMillis / 1000);
-          if (status.durationMillis > 0) {
-            setReviewDurationSec(status.durationMillis / 1000);
-          }
+          // Do NOT override reviewDurationSec from durationMillis: the expo-audio encoder
+          // appends a silent tail frame after stop(), inflating duration by ~1-2 s.
+          // The wall-clock value set by finishSpeakingSession() is the authoritative one.
           if (status.didJustFinish) {
             setIsPlayingReview(false);
             setReviewPositionSec(0);

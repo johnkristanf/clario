@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useEffect } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -124,11 +124,8 @@ export function MetricChartCard({
   emptyMessage = 'No practice data in this range yet.',
 }: MetricChartCardProps) {
   const [chartWidth, setChartWidth] = useState(0);
-  const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
-
-  useEffect(() => {
-    setSelectedIdx(null);
-  }, [data]);
+  const [selection, setSelection] = useState<{ data: ChartDatum[]; idx: number } | null>(null);
+  const selectedIdx = selection?.data === data ? selection.idx : null;
 
   const handleLayout = (e: LayoutChangeEvent) => {
     const w = Math.floor(e.nativeEvent.layout.width);
@@ -382,7 +379,11 @@ export function MetricChartCard({
                   <Pressable
                     key={`hit-${pt.date}`}
                     style={styles.touchSlot}
-                    onPress={() => setSelectedIdx((prev) => (prev === idx ? null : idx))}
+                    onPress={() =>
+                      setSelection((prev) =>
+                        prev?.data === data && prev.idx === idx ? null : { data, idx }
+                      )
+                    }
                     accessibilityRole="button"
                     accessibilityLabel={`${title} on ${formatShortDate(pt.date)}: ${
                       formatValue ? formatValue(pt.value) : `${pt.value}${ySuffix}`

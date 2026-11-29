@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -54,9 +54,9 @@ export default function LoginScreen() {
   const [loading, setLoading] = useState(false);
 
   // Two-stage entrance: hero then CTA
-  const heroAnim = useRef(new Animated.Value(0)).current;
-  const heroY = useRef(new Animated.Value(12)).current;
-  const ctaAnim = useRef(new Animated.Value(0)).current;
+  const [heroAnim] = useState(() => new Animated.Value(0));
+  const [heroY] = useState(() => new Animated.Value(12));
+  const [ctaAnim] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
     Animated.sequence([
@@ -66,7 +66,7 @@ export default function LoginScreen() {
       ]),
       Animated.timing(ctaAnim, { toValue: 1, duration: 320, useNativeDriver: true }),
     ]).start();
-  }, []);
+  }, [heroAnim, heroY, ctaAnim]);
 
   const handleGoogleSignIn = async () => {
     setLoading(true);

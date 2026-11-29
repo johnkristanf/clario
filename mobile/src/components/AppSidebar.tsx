@@ -109,34 +109,37 @@ export function AppSidebar() {
   const drawerWidth = Math.min(Math.round(width * 0.82), 308);
   const [modalVisible, setModalVisible] = useState(false);
   const [reduceMotion, setReduceMotion] = useState(false);
-  const [avatarError, setAvatarError] = useState(false);
+  const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
 
   const userName =
     user?.user_metadata?.full_name || user?.user_metadata?.name || 'Clario Speaker';
   const userEmail = user?.email ?? null;
   const avatarUrl: string | null =
     user?.user_metadata?.avatar_url || user?.user_metadata?.picture || null;
+  const avatarError = !!avatarUrl && failedAvatarUrl === avatarUrl;
   const initials = getInitials(userName);
   const profileActive = pathname === '/profile';
 
-  useEffect(() => {
-    setAvatarError(false);
-  }, [avatarUrl]);
-
-  const slideAnim = useRef(new Animated.Value(-drawerWidth)).current;
-  const backdropAnim = useRef(new Animated.Value(0)).current;
+  const [slideAnim] = useState(() => new Animated.Value(-drawerWidth));
+  const [backdropAnim] = useState(() => new Animated.Value(0));
   const isOpenRef = useRef(isOpen);
-  isOpenRef.current = isOpen;
+
+  useEffect(() => {
+    isOpenRef.current = isOpen;
+  }, [isOpen]);
 
   useEffect(() => {
     AccessibilityInfo.isReduceMotionEnabled().then(setReduceMotion).catch(() => {});
   }, []);
 
+  if (isOpen && !modalVisible) {
+    setModalVisible(true);
+  }
+
   useEffect(() => {
     if (isOpen) {
       slideAnim.setValue(-drawerWidth);
       backdropAnim.setValue(0);
-      setModalVisible(true);
 
       Animated.parallel([
         Animated.timing(slideAnim, {
@@ -301,7 +304,7 @@ export function AppSidebar() {
                     style={styles.avatarImage}
                     contentFit="cover"
                     transition={150}
-                    onError={() => setAvatarError(true)}
+                    onError={() => setFailedAvatarUrl(avatarUrl)}
                   />
                 ) : initials ? (
                   <Text style={styles.avatarInitials}>{initials}</Text>

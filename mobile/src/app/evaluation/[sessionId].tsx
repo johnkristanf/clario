@@ -10,7 +10,7 @@ import {
 import { useLocalSearchParams, router } from 'expo-router';
 import { Sparkles, Activity, MessageSquare, TrendingUp } from 'lucide-react-native';
 import { Colors, Fonts, Spacing, Typography, MinTouchTarget } from '@/constants/theme';
-import { sessionsService } from '@/services/api';
+import { API_BASE, sessionsService } from '@/services/api';
 import { PracticeSession, SpeechEvaluation } from '@/types';
 import { audioService } from '@/services/audio';
 import { AudioWaveform } from '@/components/AudioWaveform';
@@ -56,9 +56,12 @@ export default function EvaluationScreen() {
 
   const resolveAudioUrl = () => {
     if (!session?.audio_url) return null;
-    return session.audio_url.startsWith('http')
-      ? session.audio_url
-      : `http://localhost:8000${session.audio_url}`;
+    if (session.audio_url.startsWith('http')) {
+      return session.audio_url;
+    }
+    const serverOrigin = API_BASE.replace(/\/api\/v1\/?$/, '');
+    const path = session.audio_url.startsWith('/') ? session.audio_url : `/${session.audio_url}`;
+    return `${serverOrigin}${path}`;
   };
 
   const startPlayback = async (startPositionSec?: number) => {
@@ -71,7 +74,10 @@ export default function EvaluationScreen() {
       (status) => {
         const posSec = status.positionMillis / 1000;
         setAudioPositionSec(posSec);
-        if (status.durationMillis > 0) {
+        // Prefer session.duration_seconds (set by the server from the actual file);
+        // only fall back to durationMillis when that value is absent, since the
+        // expo-audio encoder appends a silent tail frame that inflates it by ~1-2 s.
+        if (status.durationMillis > 0 && !(session?.duration_seconds)) {
           setAudioDurationSec(status.durationMillis / 1000);
         }
         if (
@@ -175,6 +181,8 @@ export default function EvaluationScreen() {
   return (
     <View style={styles.container}>
       <ScrollView contentContainerStyle={styles.content}>
+        
+
         {/* Top Summary Banner */}
         <View style={styles.heroCard}>
           <View style={styles.scoreRow}>
@@ -206,6 +214,9 @@ export default function EvaluationScreen() {
             <Text style={styles.acousticLabel}>Pauses Detected</Text>
           </View>
         </View>
+
+        {/* SECTION C: 7 Communication Dimensions Breakdown */}
+        <DimensionScoreCard evaluation={evaluation} />
 
         {/* Previous Session Comparison */}
         {evaluation.comparison_to_previous && (
@@ -242,9 +253,6 @@ export default function EvaluationScreen() {
             onWordClick={handleJumpToTime}
           />
         </View>
-
-        {/* SECTION C: 7 Communication Dimensions Breakdown */}
-        <DimensionScoreCard evaluation={evaluation} />
 
         {/* Structured AI Feedback & Transcript Analysis */}
         <FeedbackCard
@@ -318,7 +326,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.four,
-    marginBottom: Spacing.four,
+    marginBottom: Spacing.one,
   },
   scoreRow: {
     flexDirection: 'row',

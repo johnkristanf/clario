@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Platform } from 'react-native';
 import { createClient } from '@supabase/supabase-js';
 
 // Supabase URL & Publishable Key (safe for mobile/frontend clients)
@@ -19,11 +20,22 @@ if (
   );
 }
 
+// Guard against Node.js SSR / Expo Router static manifest evaluation where `window` is undefined
+const isWebSSR = Platform.OS === 'web' && typeof window === 'undefined';
+
+const ssrSafeStorage = isWebSSR
+  ? {
+      getItem: async () => null,
+      setItem: async () => {},
+      removeItem: async () => {},
+    }
+  : AsyncStorage;
+
 export const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
   auth: {
-    storage: AsyncStorage,
-    autoRefreshToken: true,
-    persistSession: true,
+    storage: ssrSafeStorage,
+    autoRefreshToken: !isWebSSR,
+    persistSession: !isWebSSR,
     detectSessionInUrl: false,
   },
 });

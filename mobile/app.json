@@ -8,7 +8,8 @@
     "scheme": "clario",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "icon": "./assets/images/clario-icon.png"
+      "icon": "./assets/images/clario-icon.png",
+      "bundleIdentifier": "com.johnkristan01.clario"
     },
     "android": {
       "adaptiveIcon": {
@@ -40,8 +41,20 @@
           "imageWidth": 76
         }
       ],
-      "expo-audio",
-      "@react-native-google-signin/google-signin"
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Allow $(PRODUCT_NAME) to access your microphone for speaking practice."
+        }
+      ],
+      [
+        "@react-native-google-signin/google-signin",
+        {
+          "iosUrlScheme": "com.googleusercontent.apps.569381117759-8vutscq781pm16dfqeelsml6936s185t"
+        }
+      ],
+      "expo-asset",
+      "expo-image"
     ],
     "experiments": {
       "typedRoutes": true,

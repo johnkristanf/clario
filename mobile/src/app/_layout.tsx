@@ -1,6 +1,6 @@
 import { DarkTheme, ThemeProvider, Stack, router, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { useFonts } from 'expo-font';
 import * as SplashScreen from 'expo-splash-screen';
 import {
@@ -25,7 +25,6 @@ SplashScreen.preventAutoHideAsync();
 function RootNavigator() {
   const { isAuthenticated, isLoading, user } = useAuth();
   const segments = useSegments();
-  const [isReady, setIsReady] = useState(false);
 
   useEffect(() => {
     let isMounted = true;
@@ -42,7 +41,6 @@ function RootNavigator() {
         if (!inLogin && !inAuth) {
           router.replace('/login');
         }
-        if (isMounted) setIsReady(true);
       } else {
         // Authenticated: check if user has already completed welcome onboarding
         const completed = await hasCompletedOnboarding(user?.id);
@@ -58,7 +56,6 @@ function RootNavigator() {
             router.replace('/(tabs)');
           }
         }
-        setIsReady(true);
       }
     }
 

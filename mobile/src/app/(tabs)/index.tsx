@@ -62,6 +62,7 @@ export default function DailyChallengeScreen() {
 
   const loadData = useCallback(async (difficulty: string) => {
     try {
+      await Promise.resolve();
       setLoading(true);
       setLoadError(false);
       const uid = await getOrCreateUserId();
@@ -92,7 +93,7 @@ export default function DailyChallengeScreen() {
   }, []);
 
   useEffect(() => {
-    loadData('Intermediate');
+    void Promise.resolve().then(() => loadData('Intermediate'));
   }, [loadData]);
 
   useFocusEffect(
