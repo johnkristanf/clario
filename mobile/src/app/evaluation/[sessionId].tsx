@@ -9,6 +9,7 @@ import {
 } from 'react-native';
 import { useLocalSearchParams, router } from 'expo-router';
 import { Sparkles, Activity, MessageSquare, TrendingUp } from 'lucide-react-native';
+import { getExerciseMeta } from '@/constants/exercises';
 import { Colors, Fonts, Spacing, Typography, MinTouchTarget } from '@/constants/theme';
 import { API_BASE, sessionsService } from '@/services/api';
 import { PracticeSession, SpeechEvaluation } from '@/types';
@@ -170,6 +171,8 @@ export default function EvaluationScreen() {
     return Colors.dark.danger;
   };
 
+  const exMeta = getExerciseMeta(evaluation.exercise_type ?? session?.topic?.exercise_type);
+
   const overallMessage =
     evaluation.overall_message ||
     (evaluation.overall_score >= 80
@@ -178,6 +181,15 @@ export default function EvaluationScreen() {
       ? 'Solid foundational communication with targeted areas for refinement.'
       : 'Good practice round; focus on transition structure and pacing.');
 
+  const firstImprovement = evaluation.improvements?.[0];
+  const firstImprovementText =
+    typeof firstImprovement === 'string' ? firstImprovement : firstImprovement?.issue;
+  const suggestedImprovement =
+    evaluation.suggested_improvement?.trim() ||
+    (firstImprovementText
+      ? `${firstImprovementText} In your next round, slow down slightly before transitions so each point lands clearly.`
+      : 'Anchor your opening with one clear stance, support it with a concrete example, and close with a decisive takeaway.');
+
   return (
     <View style={styles.container}>
       <ScrollView contentContainerStyle={styles.content}>
@@ -185,11 +197,14 @@ export default function EvaluationScreen() {
 
         {/* Top Summary Banner */}
         <View style={styles.heroCard}>
-          <View style={styles.scoreRow}>
-            <Text style={[styles.overallScoreValue, { color: getScoreColor(evaluation.overall_score) }]}>
-              {evaluation.overall_score}
-            </Text>
-            <Text style={styles.scoreMax}>/100</Text>
+          <View style={styles.heroScoreCol}>
+            <Text style={styles.scoreTitleLabel}>{exMeta.scoreTitle}</Text>
+            <View style={styles.scoreRow}>
+              <Text style={[styles.overallScoreValue, { color: getScoreColor(evaluation.overall_score) }]}>
+                {evaluation.overall_score}
+              </Text>
+              <Text style={styles.scoreMax}>/100</Text>
+            </View>
           </View>
           <Text style={styles.heroSummary}>{overallMessage}</Text>
         </View>
@@ -264,6 +279,15 @@ export default function EvaluationScreen() {
           onJumpToTime={handleJumpToTime}
         />
 
+        {/* Suggested Improvement Summary */}
+        <View style={styles.suggestedCard}>
+          <View style={styles.suggestedHeader}>
+            <View style={styles.suggestedDot} />
+            <Text style={styles.suggestedTitle}>Suggested Improvement</Text>
+          </View>
+          <Text style={styles.suggestedBody}>{suggestedImprovement}</Text>
+        </View>
+
         {/* Return Button */}
         <TouchableOpacity
           style={styles.doneButton}
@@ -327,6 +351,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.four,
     marginBottom: Spacing.one,
+  },
+  heroScoreCol: {
+    gap: 2,
+  },
+  scoreTitleLabel: {
+    ...Typography.bodySmall,
+    color: Colors.dark.textSecondary,
+    fontFamily: Fonts.sansSemiBold,
   },
   scoreRow: {
     flexDirection: 'row',
@@ -417,6 +449,35 @@ const styles = StyleSheet.create({
     ...Typography.bodyMedium,
     color: Colors.dark.text,
     lineHeight: 20,
+  },
+  suggestedCard: {
+    backgroundColor: Colors.dark.surface,
+    borderRadius: 16,
+    padding: Spacing.four,
+    borderWidth: 1,
+    borderColor: Colors.dark.border,
+    marginTop: Spacing.one,
+  },
+  suggestedHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+    marginBottom: Spacing.two,
+  },
+  suggestedDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: Colors.dark.accent,
+  },
+  suggestedTitle: {
+    ...Typography.titleSmall,
+    color: Colors.dark.text,
+  },
+  suggestedBody: {
+    ...Typography.bodyMedium,
+    color: Colors.dark.textSecondary,
+    lineHeight: 22,
   },
   doneButton: {
     backgroundColor: Colors.dark.text,

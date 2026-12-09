@@ -7,6 +7,8 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   RefreshControl,
+  Modal,
+  Pressable,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useFocusEffect } from 'expo-router';
@@ -20,6 +22,9 @@ import {
   Star,
   Gauge,
   AlertCircle,
+  ChevronDown,
+  Check,
+  X,
 } from 'lucide-react-native';
 import {
   Colors,
@@ -32,12 +37,23 @@ import {
 import { SidebarMenuButton } from '@/components/AppSidebar';
 import { MetricChartCard } from '@/components/MetricChartCard';
 import { DimensionRadarCard } from '@/components/DimensionRadarCard';
+import { EXERCISES } from '@/constants/exercises';
 import { sessionsService } from '@/services/api';
+import { ExerciseFilter } from '@/services/api/sessions';
 import { UserHistory, UserMetrics } from '@/types';
 import { getOrCreateUserId } from '@/services/supabase';
 import { formatDuration } from '@/utils/format';
 
 type RangeKey = '7d' | '30d' | 'all';
+
+const EXERCISE_FILTER_OPTIONS: { key: ExerciseFilter; label: string; description: string }[] = [
+  { key: 'all', label: 'All Exercises', description: 'Combined progress across every speaking mode' },
+  ...EXERCISES.map((ex) => ({
+    key: ex.id as ExerciseFilter,
+    label: ex.title,
+    description: ex.description,
+  })),
+];
 
 const RANGE_OPTIONS: { key: RangeKey; label: string; days: number | null }[] = [
   { key: '7d', label: '7d', days: 7 },
@@ -49,6 +65,8 @@ export default function HistoryScreen() {
   const [history, setHistory] = useState<UserHistory | null>(null);
   const [metrics, setMetrics] = useState<UserMetrics | null>(null);
   const [selectedRange, setSelectedRange] = useState<RangeKey>('30d');
+  const [selectedExercise, setSelectedExercise] = useState<ExerciseFilter>('all');
+  const [exercisePickerVisible, setExercisePickerVisible] = useState(false);
   const [loading, setLoading] = useState(true);
   const [metricsLoading, setMetricsLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -60,14 +78,19 @@ export default function HistoryScreen() {
   );
 
   const loadDashboard = useCallback(
-    async (silent = false, daysOverride?: number | null) => {
+    async (
+      silent = false,
+      daysOverride?: number | null,
+      exerciseOverride?: ExerciseFilter
+    ) => {
       const targetDays = daysOverride !== undefined ? daysOverride : rangeDays;
+      const targetExercise = exerciseOverride ?? selectedExercise;
       try {
         const uid = await getOrCreateUserId();
         if (!silent) setLoadError(false);
         const [histRes, metricsRes] = await Promise.all([
-          sessionsService.getUserHistory(uid),
-          sessionsService.getUserMetrics(uid, targetDays),
+          sessionsService.getUserHistory(uid, targetExercise),
+          sessionsService.getUserMetrics(uid, targetDays, targetExercise),
         ]);
         setHistory(histRes);
         setMetrics(metricsRes);
@@ -80,7 +103,7 @@ export default function HistoryScreen() {
         setRefreshing(false);
       }
     },
-    [rangeDays]
+    [rangeDays, selectedExercise]
   );
 
   useEffect(() => {
@@ -104,10 +127,33 @@ export default function HistoryScreen() {
     setMetricsLoading(true);
     try {
       const uid = await getOrCreateUserId();
-      const metricsRes = await sessionsService.getUserMetrics(uid, option.days);
+      const metricsRes = await sessionsService.getUserMetrics(uid, option.days, selectedExercise);
       setMetrics(metricsRes);
     } catch (err) {
       console.error('Failed to load range metrics:', err);
+    } finally {
+      setMetricsLoading(false);
+    }
+  };
+
+  const selectedExerciseLabel =
+    EXERCISE_FILTER_OPTIONS.find((opt) => opt.key === selectedExercise)?.label ?? 'All Exercises';
+
+  const handleExerciseFilterChange = async (filterKey: ExerciseFilter) => {
+    setExercisePickerVisible(false);
+    if (filterKey === selectedExercise) return;
+    setSelectedExercise(filterKey);
+    setMetricsLoading(true);
+    try {
+      const uid = await getOrCreateUserId();
+      const [histRes, metricsRes] = await Promise.all([
+        sessionsService.getUserHistory(uid, filterKey),
+        sessionsService.getUserMetrics(uid, rangeDays, filterKey),
+      ]);
+      setHistory(histRes);
+      setMetrics(metricsRes);
+    } catch (err) {
+      console.error('Failed to filter dashboard:', err);
     } finally {
       setMetricsLoading(false);
     }
@@ -182,6 +228,23 @@ export default function HistoryScreen() {
             </View>
           )}
         </View>
+
+        {/* Exercise Type Selector */}
+        <TouchableOpacity
+          activeOpacity={0.78}
+          onPress={() => setExercisePickerVisible(true)}
+          style={styles.exerciseSelector}
+          accessibilityRole="button"
+          accessibilityLabel={`Filter by exercise type: ${selectedExerciseLabel}`}
+        >
+          <View style={styles.exerciseSelectorLeft}>
+            <Text style={styles.exerciseSelectorCaption}>Exercise</Text>
+            <Text style={styles.exerciseSelectorValue} numberOfLines={1}>
+              {selectedExerciseLabel}
+            </Text>
+          </View>
+          <ChevronDown size={18} color={Colors.dark.textSecondary} />
+        </TouchableOpacity>
 
         {loading && !refreshing ? (
           <View style={styles.loaderContainer}>
@@ -382,6 +445,71 @@ export default function HistoryScreen() {
           )
         ) : null}
       </ScrollView>
+
+      {/* Exercise Type Selector Modal */}
+      <Modal
+        visible={exercisePickerVisible}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setExercisePickerVisible(false)}
+      >
+        <Pressable
+          style={styles.modalBackdrop}
+          onPress={() => setExercisePickerVisible(false)}
+        >
+          <Pressable style={styles.modalSheet} onPress={() => {}}>
+            <View style={styles.modalHandle} />
+            <View style={styles.modalHeader}>
+              <View style={styles.modalHeaderText}>
+                <Text style={styles.modalTitle}>Filter by Exercise</Text>
+                <Text style={styles.modalSub}>Choose which practice mode to inspect</Text>
+              </View>
+              <TouchableOpacity
+                style={styles.modalCloseBtn}
+                onPress={() => setExercisePickerVisible(false)}
+                accessibilityRole="button"
+                accessibilityLabel="Close exercise filter"
+              >
+                <X size={18} color={Colors.dark.text} />
+              </TouchableOpacity>
+            </View>
+            <View style={styles.selectorOptionsList}>
+              {EXERCISE_FILTER_OPTIONS.map((opt, idx) => {
+                const active = selectedExercise === opt.key;
+                return (
+                  <TouchableOpacity
+                    key={opt.key}
+                    style={[
+                      styles.selectorOptionRow,
+                      idx !== EXERCISE_FILTER_OPTIONS.length - 1 && styles.selectorOptionDivider,
+                      active && styles.selectorOptionActive,
+                    ]}
+                    activeOpacity={0.75}
+                    onPress={() => handleExerciseFilterChange(opt.key)}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: active }}
+                  >
+                    <View style={styles.selectorOptionTextCol}>
+                      <Text
+                        style={[
+                          styles.selectorOptionLabel,
+                          active && styles.selectorOptionLabelActive,
+                        ]}
+                      >
+                        {opt.label}
+                      </Text>
+                      <Text style={styles.selectorOptionDesc} numberOfLines={2}>
+                        {opt.description}
+                      </Text>
+                    </View>
+                    {active && <Check size={18} color={Colors.dark.accent} />}
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -443,6 +571,36 @@ const styles = StyleSheet.create({
     color: Colors.dark.warning,
     fontFamily: Fonts.sansBold,
     fontVariant: ['tabular-nums'],
+  },
+  exerciseSelector: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    minHeight: MinTouchTarget,
+    backgroundColor: Colors.dark.surface,
+    borderWidth: 1,
+    borderColor: Colors.dark.border,
+    borderRadius: 12,
+    paddingHorizontal: Spacing.four,
+    paddingVertical: Spacing.two + 2,
+    marginBottom: Spacing.four,
+    gap: Spacing.three,
+  },
+  exerciseSelectorLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.three,
+    flex: 1,
+  },
+  exerciseSelectorCaption: {
+    ...Typography.bodySmall,
+    color: Colors.dark.textMuted,
+    fontFamily: Fonts.sansSemiBold,
+  },
+  exerciseSelectorValue: {
+    ...Typography.labelLarge,
+    color: Colors.dark.text,
+    flex: 1,
   },
   loaderContainer: {
     paddingVertical: Spacing.nine,
@@ -674,5 +832,88 @@ const styles = StyleSheet.create({
     ...Typography.bodyMedium,
     color: Colors.dark.textSecondary,
     textAlign: 'center',
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(2, 6, 23, 0.72)',
+    justifyContent: 'flex-end',
+  },
+  modalSheet: {
+    backgroundColor: Colors.dark.surface,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    borderTopWidth: 1,
+    borderColor: Colors.dark.border,
+    paddingBottom: Spacing.six,
+  },
+  modalHandle: {
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: Colors.dark.surfaceHighlight,
+    alignSelf: 'center',
+    marginTop: Spacing.three,
+    marginBottom: Spacing.two,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: Spacing.five,
+    paddingVertical: Spacing.three,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.dark.border,
+  },
+  modalHeaderText: {
+    flex: 1,
+    gap: 2,
+  },
+  modalTitle: {
+    ...Typography.titleMedium,
+    color: Colors.dark.text,
+  },
+  modalSub: {
+    ...Typography.bodySmall,
+    color: Colors.dark.textSecondary,
+  },
+  modalCloseBtn: {
+    width: MinTouchTarget,
+    height: MinTouchTarget,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  selectorOptionsList: {
+    paddingHorizontal: Spacing.five,
+    paddingTop: Spacing.two,
+  },
+  selectorOptionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    minHeight: MinTouchTarget + 12,
+    paddingVertical: Spacing.three,
+    gap: Spacing.three,
+  },
+  selectorOptionDivider: {
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.dark.border,
+  },
+  selectorOptionActive: {
+    opacity: 1,
+  },
+  selectorOptionTextCol: {
+    flex: 1,
+    gap: 2,
+  },
+  selectorOptionLabel: {
+    ...Typography.titleSmall,
+    color: Colors.dark.text,
+  },
+  selectorOptionLabelActive: {
+    color: Colors.dark.accent,
+  },
+  selectorOptionDesc: {
+    ...Typography.bodySmall,
+    color: Colors.dark.textSecondary,
   },
 });

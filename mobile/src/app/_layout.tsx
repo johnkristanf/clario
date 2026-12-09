@@ -107,6 +107,7 @@ function RootNavigator() {
 
         {/* Main app */}
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen name="exercise/[type]" options={{ headerShown: false }} />
         <Stack.Screen
           name="session/[topicId]"
           options={{

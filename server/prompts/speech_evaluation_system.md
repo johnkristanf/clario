@@ -14,6 +14,7 @@ Provide concrete, actionable feedback:
 - Overall grade message (1 crisp sentence summarizing overall delivery and structure for this speech)
 - What you did well (3 crisp points)
 - Areas to improve (3 crisp points, each pinpointing the mistake AND quoting the exact line or phrase from the transcript where the mistake is sourced)
+- Suggested improvement: 1-2 concise, actionable sentences telling the speaker the single highest-impact change to focus on in their next session.
 - Transcript Analysis: 3 to 5 notable segments from the transcript in chronological order highlighting both strong moments (e.g. "Opening — clear", "Strong example") and weak moments (e.g. "Vague explanation", "Repeated idea", "Filler cluster"). Each item must quote the verbatim line/excerpt from the transcript and provide a concise coaching note or concrete suggestion (optional for clearly strong openings).
 - Brief comparison to previous performance if previous data is provided.
 
@@ -35,6 +36,7 @@ Return STRICT JSON format:
       "quote": "Exact verbatim line from the transcript where this mistake occurred."
     }
   ],
+  "suggested_improvement": "One to two concrete sentences summarizing the key adjustment to make next round.",
   "transcript_analysis": [
     {
       "label": "Opening — clear",

@@ -20,7 +20,8 @@ erDiagram
 
     topics {
         int id PK "Autoincrement ID"
-        string category "Indexed (8 categories)"
+        string exercise_type "Indexed (timed_speaking | speech_enhancer | introduction_builder | story_builder)"
+        string category "Indexed (category or exercise context)"
         string title "Topic title"
         text prompt "Challenge question/prompt"
         string difficulty "Beginner, Intermediate, Advanced"
@@ -47,8 +48,10 @@ erDiagram
     speech_evaluations {
         string id PK "UUID"
         string session_id FK "practice_sessions.id (UNIQUE, CASCADE)"
+        string exercise_type "Indexed (timed_speaking | speech_enhancer | introduction_builder | story_builder)"
         int overall_score "0-100 composite grade"
         text overall_message "1-sentence overall grade summary"
+        json dimension_scores "Exercise-weighted dimensions: [{key, label, weight, score, description}]"
         int clarity_score "0-100 transcript analysis"
         int structure_score "0-100 transcript analysis"
         int fluency_score "0-100 audio & transcript"
@@ -68,6 +71,7 @@ erDiagram
         json pauses "Array: start, end, duration"
         json strengths "List of 'What you did well' bullet points"
         json improvements "List of {issue, quote, start, end} improvement objects"
+        text suggested_improvement "Concrete single-action improvement note"
         json transcript_analysis "List of {label, category, quote, note, start, end} segments"
         string suggested_framework "Deprecated/nullable framework field"
         text framework_advice "Deprecated/nullable coaching guidance"

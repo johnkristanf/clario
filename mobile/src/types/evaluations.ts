@@ -1,3 +1,5 @@
+import { ExerciseType } from './topics';
+
 export interface WordTiming {
   word: string;
   punctuated_word: string;
@@ -35,11 +37,21 @@ export interface TranscriptAnalysisSegment {
   end?: number | null;
 }
 
+export interface DimensionScoreItem {
+  key: string;
+  label: string;
+  weight: number;
+  score: number;
+  description?: string | null;
+}
+
 export interface SpeechEvaluation {
   id: string;
   session_id: string;
+  exercise_type?: ExerciseType;
   overall_score: number;
   overall_message?: string | null;
+  dimension_scores?: DimensionScoreItem[];
   clarity_score: number;
   structure_score: number;
   fluency_score: number;
@@ -59,6 +71,7 @@ export interface SpeechEvaluation {
   pauses: PauseInterval[];
   strengths: string[];
   improvements: (ImprovementItem | string)[];
+  suggested_improvement?: string | null;
   transcript_analysis?: TranscriptAnalysisSegment[];
   comparison_to_previous: string | null;
 }

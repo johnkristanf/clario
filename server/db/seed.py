@@ -23,16 +23,23 @@ CURATED_TOPICS: list[dict] = _load_topics()
 
 
 def seed_topics(db: Session) -> int:
-    """Seeds curated topics if topics table is empty. Returns count of seeded topics."""
-    count = db.scalar(select(func.count(Topic.id)))
-    if count == 0:
-        for item in CURATED_TOPICS:
-            topic = Topic(**item)
-            db.add(topic)
+    """Seeds any curated topics from topics.json missing from the DB. Returns count inserted."""
+    existing_keys = set(
+        db.execute(select(Topic.exercise_type, Topic.title)).all()
+    )
+    to_insert = []
+    for item in CURATED_TOPICS:
+        ex_type = item.get("exercise_type", "timed_speaking")
+        key = (ex_type, item["title"])
+        if key not in existing_keys:
+            existing_keys.add(key)
+            payload = {k: v for k, v in item.items() if k != "exercise_type"}
+            to_insert.append(Topic(exercise_type=ex_type, **payload))
+    if to_insert:
+        db.add_all(to_insert)
         db.commit()
-        logger.info(f"Seeded {len(CURATED_TOPICS)} curated topics.")
-        return len(CURATED_TOPICS)
-    return 0
+        logger.info(f"Seeded {len(to_insert)} curated topics.")
+    return len(to_insert)
 
 
 def main() -> None:

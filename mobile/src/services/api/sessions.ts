@@ -1,12 +1,15 @@
 import { Platform } from 'react-native';
 import { File as ExpoFile } from 'expo-file-system';
 import { BaseApiService } from './base';
+import { ExerciseType } from '@/types/topics';
 import {
   PracticeSession,
   UserHistory,
   UserMetrics,
   UploadSpeechSessionResponse,
 } from '@/types/sessions';
+
+export type ExerciseFilter = ExerciseType | 'all';
 
 export class SessionsService extends BaseApiService {
   async uploadSpeechSession(
@@ -38,14 +41,24 @@ export class SessionsService extends BaseApiService {
     return this.get<PracticeSession>(`/sessions/${encodeURIComponent(sessionId)}`);
   }
 
-  async getUserHistory(userId: string): Promise<UserHistory> {
-    return this.get<UserHistory>(`/sessions/user/${encodeURIComponent(userId)}/history`);
+  async getUserHistory(userId: string, exerciseType?: ExerciseFilter): Promise<UserHistory> {
+    return this.get<UserHistory>(
+      `/sessions/user/${encodeURIComponent(userId)}/history`,
+      exerciseType && exerciseType !== 'all' ? { exercise_type: exerciseType } : undefined
+    );
   }
 
-  async getUserMetrics(userId: string, days?: number | null): Promise<UserMetrics> {
+  async getUserMetrics(
+    userId: string,
+    days?: number | null,
+    exerciseType?: ExerciseFilter
+  ): Promise<UserMetrics> {
+    const params: Record<string, string | number> = {};
+    if (days !== undefined && days !== null) params.days = days;
+    if (exerciseType && exerciseType !== 'all') params.exercise_type = exerciseType;
     return this.get<UserMetrics>(
       `/sessions/user/${encodeURIComponent(userId)}/metrics`,
-      days !== undefined && days !== null ? { days } : undefined
+      Object.keys(params).length > 0 ? params : undefined
     );
   }
 }

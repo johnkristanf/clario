@@ -5,7 +5,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import * as Linking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
 import { Colors, Fonts, Spacing, Typography, MinTouchTarget } from '@/constants/theme';
-import { useAuth } from '@/context/auth-context';
+import { useAuth, parseOAuthUrl } from '@/context/auth-context';
 import { hasCompletedOnboarding } from '@/services/onboarding';
 
 // Complete any pending in-app browser session
@@ -43,12 +43,16 @@ export default function AuthCallbackScreen() {
 
       if (isProcessingRef.current) return;
 
-      // Extract authorization code or target URL
-      const currentUrl = incomingUrl || (await Linking.getInitialURL());
+      // Extract authorization code or target URL (ignore bare app-launch initial URLs without OAuth params)
+      const candidateUrl = incomingUrl || (await Linking.getInitialURL());
+      const parsed = candidateUrl ? parseOAuthUrl(candidateUrl) : null;
+      const hasOAuthParams = Boolean(
+        parsed && (parsed.code || parsed.accessToken || parsed.error || parsed.errorDescription)
+      );
 
-      if (currentUrl) {
+      if (candidateUrl && hasOAuthParams) {
         isProcessingRef.current = true;
-        const result = await handleOAuthCallback(currentUrl);
+        const result = await handleOAuthCallback(candidateUrl);
         if (!isMounted) return;
 
         if (!result.success && result.error) {

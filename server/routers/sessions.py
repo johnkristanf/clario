@@ -18,10 +18,28 @@ from schemas.session import (
     UserMetricsResponse,
     UserProgressionDimension,
 )
+from services.exercise_config import EXERCISE_RUBRICS, VALID_EXERCISE_TYPES
 from services.storage import storage_service
 from services.pipeline import pipeline_service
 
 router = APIRouter(prefix="/sessions", tags=["sessions"])
+
+
+def _resolve_session_exercise_type(sess: PracticeSession) -> str:
+    if sess.evaluation and getattr(sess.evaluation, "exercise_type", None):
+        return sess.evaluation.exercise_type
+    if sess.topic and getattr(sess.topic, "exercise_type", None):
+        return sess.topic.exercise_type
+    return "timed_speaking"
+
+
+def _normalize_filter_exercise_type(exercise_type: str | None) -> str | None:
+    if not exercise_type:
+        return None
+    val = exercise_type.strip().lower()
+    if val in ("all", ""):
+        return None
+    return val if val in VALID_EXERCISE_TYPES else None
 
 
 @router.post("/upload")
@@ -85,26 +103,52 @@ def get_session_details(session_id: str, db: Session = Depends(get_db)):
 
 
 @router.get("/user/{user_id}/history", response_model=UserHistoryResponse)
-def get_user_history(user_id: str, db: Session = Depends(get_db)):
-    sessions = db.scalars(
+def get_user_history(
+    user_id: str,
+    exercise_type: str | None = Query(None, description="Optional exercise_type filter"),
+    db: Session = Depends(get_db),
+):
+    all_sessions = db.scalars(
         select(PracticeSession)
+        .options(joinedload(PracticeSession.topic), joinedload(PracticeSession.evaluation))
         .where(PracticeSession.user_id == user_id)
         .order_by(desc(PracticeSession.created_at))
     ).all()
 
+    ex_filter = _normalize_filter_exercise_type(exercise_type)
+    sessions = (
+        [s for s in all_sessions if _resolve_session_exercise_type(s) == ex_filter]
+        if ex_filter
+        else all_sessions
+    )
+
     total_sessions = len(sessions)
     if total_sessions == 0:
+        # Preserve overall streak even when filtered view has no sessions yet
+        streak = 0
+        if all_sessions:
+            all_dates = sorted({s.created_at.date() for s in all_sessions}, reverse=True)
+            today = datetime.now(timezone.utc).date()
+            check_date = today
+            for d in all_dates:
+                if d == check_date or d == check_date - timedelta(days=1):
+                    streak += 1
+                    check_date = d
+                else:
+                    break
+            streak = max(streak, 1)
+
         return UserHistoryResponse(
             user_id=user_id,
             total_sessions=0,
-            streak_days=0,
+            streak_days=streak,
             dimension_progression=[],
             persistent_weaknesses=["Complete your first speaking session to uncover your communication patterns."],
             recent_sessions=[],
         )
 
-    # 1. Calculate streak (consecutive days)
-    session_dates = sorted({s.created_at.date() for s in sessions}, reverse=True)
+    # 1. Calculate streak (consecutive days across all practice)
+    session_dates = sorted({s.created_at.date() for s in all_sessions}, reverse=True)
     today = datetime.now(timezone.utc).date()
     streak = 0
     check_date = today
@@ -116,19 +160,8 @@ def get_user_history(user_id: str, db: Session = Depends(get_db)):
         else:
             break
 
-    # 2. Extract evaluations to compute progression across 7 dimensions
+    # 2. Extract evaluations to compute progression across active dimensions
     evaluations = [s.evaluation for s in reversed(sessions) if s.evaluation is not None]
-
-    dimensions = ["Clarity", "Structure", "Fluency", "Vocabulary", "Grammar", "Relevance", "Confidence"]
-    dim_field_map = {
-        "Clarity": "clarity_score",
-        "Structure": "structure_score",
-        "Fluency": "fluency_score",
-        "Vocabulary": "vocabulary_score",
-        "Grammar": "grammar_score",
-        "Relevance": "relevance_score",
-        "Confidence": "confidence_score",
-    }
 
     dimension_progression = []
     persistent_weaknesses = []
@@ -137,20 +170,53 @@ def get_user_history(user_id: str, db: Session = Depends(get_db)):
         first_quarter = evaluations[: max(len(evaluations) // 3, 1)]
         recent_quarter = evaluations[-max(len(evaluations) // 3, 1):]
 
-        for dim in dimensions:
-            field = dim_field_map[dim]
-            init_avg = round(sum(getattr(e, field) for e in first_quarter) / len(first_quarter), 1)
-            curr_avg = round(sum(getattr(e, field) for e in recent_quarter) / len(recent_quarter), 1)
-            diff = round(curr_avg - init_avg, 1)
+        if ex_filter and ex_filter != "timed_speaking":
+            rubric = EXERCISE_RUBRICS[ex_filter]
 
-            dimension_progression.append(
-                UserProgressionDimension(
-                    dimension=dim,
-                    initial_average=init_avg,
-                    current_average=curr_avg,
-                    change=diff,
+            def _score_for_key(ev: SpeechEvaluation, dim_key: str) -> float:
+                for item in (ev.dimension_scores or []):
+                    if isinstance(item, dict) and item.get("key") == dim_key:
+                        return float(item.get("score", ev.overall_score))
+                return float(ev.overall_score)
+
+            for spec in rubric:
+                key = spec["key"]
+                init_avg = round(sum(_score_for_key(e, key) for e in first_quarter) / len(first_quarter), 1)
+                curr_avg = round(sum(_score_for_key(e, key) for e in recent_quarter) / len(recent_quarter), 1)
+                diff = round(curr_avg - init_avg, 1)
+                dimension_progression.append(
+                    UserProgressionDimension(
+                        dimension=spec["label"],
+                        initial_average=init_avg,
+                        current_average=curr_avg,
+                        change=diff,
+                    )
                 )
-            )
+        else:
+            dimensions = ["Clarity", "Structure", "Fluency", "Vocabulary", "Grammar", "Relevance", "Confidence"]
+            dim_field_map = {
+                "Clarity": "clarity_score",
+                "Structure": "structure_score",
+                "Fluency": "fluency_score",
+                "Vocabulary": "vocabulary_score",
+                "Grammar": "grammar_score",
+                "Relevance": "relevance_score",
+                "Confidence": "confidence_score",
+            }
+            for dim in dimensions:
+                field = dim_field_map[dim]
+                init_avg = round(sum(getattr(e, field) for e in first_quarter) / len(first_quarter), 1)
+                curr_avg = round(sum(getattr(e, field) for e in recent_quarter) / len(recent_quarter), 1)
+                diff = round(curr_avg - init_avg, 1)
+
+                dimension_progression.append(
+                    UserProgressionDimension(
+                        dimension=dim,
+                        initial_average=init_avg,
+                        current_average=curr_avg,
+                        change=diff,
+                    )
+                )
 
         # Identify persistent weaknesses
         lowest_dim = min(dimension_progression, key=lambda d: d.current_average)
@@ -173,7 +239,7 @@ def get_user_history(user_id: str, db: Session = Depends(get_db)):
     return UserHistoryResponse(
         user_id=user_id,
         total_sessions=total_sessions,
-        streak_days=max(streak, 1) if sessions else 0,
+        streak_days=max(streak, 1) if all_sessions else 0,
         dimension_progression=dimension_progression,
         persistent_weaknesses=persistent_weaknesses,
         recent_sessions=sessions[:15],
@@ -184,12 +250,13 @@ def get_user_history(user_id: str, db: Session = Depends(get_db)):
 def get_user_metrics(
     user_id: str,
     days: int | None = Query(default=None, ge=1, le=3650),
+    exercise_type: str | None = Query(default=None, description="Optional exercise_type filter"),
     db: Session = Depends(get_db),
 ):
     today = datetime.now(timezone.utc).date()
     stmt = (
         select(PracticeSession)
-        .options(joinedload(PracticeSession.evaluation))
+        .options(joinedload(PracticeSession.evaluation), joinedload(PracticeSession.topic))
         .where(PracticeSession.user_id == user_id)
         .order_by(PracticeSession.created_at)
     )
@@ -199,6 +266,9 @@ def get_user_metrics(
         stmt = stmt.where(PracticeSession.created_at >= start_dt)
 
     sessions = db.scalars(stmt).all()
+    ex_filter = _normalize_filter_exercise_type(exercise_type)
+    if ex_filter:
+        sessions = [s for s in sessions if _resolve_session_exercise_type(s) == ex_filter]
 
     minutes_by_day: dict = defaultdict(float)
     evals_by_day: dict = defaultdict(list)

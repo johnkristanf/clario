@@ -178,3 +178,155 @@ def test_get_user_metrics_aggregation():
         dall = resp_all.json()
         assert dall["days"] is None
         assert len(dall["trends"]) == 2
+
+
+def test_exercise_topics_and_custom_prompt():
+    with TestClient(app) as client:
+        for ex_type, expected_prep, expected_speak in [
+            ("speech_enhancer", 30, 90),
+            ("introduction_builder", 20, 60),
+            ("story_builder", 30, 120),
+        ]:
+            resp = client.get("/api/v1/topics/daily", params={"exercise_type": ex_type})
+            assert resp.status_code == 200
+            data = resp.json()
+            assert data["exercise_type"] == ex_type
+            assert data["prep_time_seconds"] == expected_prep
+            assert data["speaking_time_seconds"] == expected_speak
+
+        cats_resp = client.get("/api/v1/topics/categories", params={"exercise_type": "introduction_builder"})
+        assert cats_resp.status_code == 200
+        cat_names = [c["name"] for c in cats_resp.json()]
+        assert "Job Interview" in cat_names
+
+        custom_resp = client.post(
+            "/api/v1/topics/custom",
+            json={
+                "user_id": "test_custom_user",
+                "exercise_type": "story_builder",
+                "title": "Missed Bus Twist",
+                "prompt": "Tell the story of missing the last bus and meeting an old friend.",
+                "category": "Everyday Mishap",
+                "difficulty": "Beginner",
+            },
+        )
+        assert custom_resp.status_code == 200
+        cdata = custom_resp.json()
+        assert cdata["exercise_type"] == "story_builder"
+        assert cdata["is_active"] is False
+        assert cdata["title"] == "Missed Bus Twist"
+
+
+def test_exercise_filtered_history_and_metrics():
+    from datetime import datetime, timezone
+    from db.session import SessionLocal
+    from models.user import User
+    from models.topic import Topic
+    from models.session import PracticeSession
+    from models.evaluation import SpeechEvaluation
+
+    uid = "test_ex_filter_user"
+    now = datetime.now(timezone.utc)
+    db = SessionLocal()
+    try:
+        if not db.get(User, uid):
+            db.add(User(id=uid, full_name="Filter Tester"))
+            db.flush()
+
+        story_topic = Topic(
+            exercise_type="story_builder",
+            category="Small Win",
+            title="Test Story Topic",
+            prompt="Share a small win.",
+            difficulty="Beginner",
+            prep_time_seconds=30,
+            speaking_time_seconds=120,
+            is_active=False,
+        )
+        enhancer_topic = Topic(
+            exercise_type="speech_enhancer",
+            category="10-year-old",
+            title="Test Enhancer Topic",
+            prompt="Explain gravity simply.",
+            difficulty="Beginner",
+            prep_time_seconds=30,
+            speaking_time_seconds=90,
+            is_active=False,
+        )
+        db.add_all([story_topic, enhancer_topic])
+        db.flush()
+
+        if not db.get(PracticeSession, "filter_sess_story"):
+            db.add(PracticeSession(
+                id="filter_sess_story",
+                user_id=uid,
+                topic_id=story_topic.id,
+                audio_url="/uploads/test.wav",
+                duration_seconds=90.0,
+                status="completed",
+                created_at=now,
+            ))
+            db.add(SpeechEvaluation(
+                id="filter_eval_story",
+                session_id="filter_sess_story",
+                exercise_type="story_builder",
+                overall_score=82,
+                dimension_scores=[
+                    {"key": "narrative_structure", "label": "Narrative structure", "weight": 30, "score": 85},
+                    {"key": "coherence", "label": "Coherence", "weight": 20, "score": 80},
+                    {"key": "engagement", "label": "Engagement", "weight": 20, "score": 82},
+                    {"key": "specificity", "label": "Specificity", "weight": 15, "score": 78},
+                    {"key": "impact", "label": "Impact", "weight": 15, "score": 84},
+                ],
+                speaking_rate_wpm=138.0,
+                filler_words_count=1,
+            ))
+
+        if not db.get(PracticeSession, "filter_sess_enhancer"):
+            db.add(PracticeSession(
+                id="filter_sess_enhancer",
+                user_id=uid,
+                topic_id=enhancer_topic.id,
+                audio_url="/uploads/test.wav",
+                duration_seconds=60.0,
+                status="completed",
+                created_at=now,
+            ))
+            db.add(SpeechEvaluation(
+                id="filter_eval_enhancer",
+                session_id="filter_sess_enhancer",
+                exercise_type="speech_enhancer",
+                overall_score=76,
+                dimension_scores=[
+                    {"key": "clarity", "label": "Clarity", "weight": 35, "score": 80},
+                    {"key": "simplicity", "label": "Simplicity", "weight": 25, "score": 74},
+                    {"key": "conciseness", "label": "Conciseness", "weight": 20, "score": 72},
+                    {"key": "logical_flow", "label": "Logical flow", "weight": 20, "score": 76},
+                ],
+                speaking_rate_wpm=132.0,
+                filler_words_count=2,
+            ))
+        db.commit()
+    finally:
+        db.close()
+
+    with TestClient(app) as client:
+        hist_story = client.get(
+            f"/api/v1/sessions/user/{uid}/history",
+            params={"exercise_type": "story_builder"},
+        )
+        assert hist_story.status_code == 200
+        hs = hist_story.json()
+        assert hs["total_sessions"] == 1
+        assert hs["recent_sessions"][0]["id"] == "filter_sess_story"
+        dim_names = [d["dimension"] for d in hs["dimension_progression"]]
+        assert dim_names == ["Narrative structure", "Coherence", "Engagement", "Specificity", "Impact"]
+
+        metrics_enh = client.get(
+            f"/api/v1/sessions/user/{uid}/metrics",
+            params={"days": 7, "exercise_type": "speech_enhancer"},
+        )
+        assert metrics_enh.status_code == 200
+        me = metrics_enh.json()
+        assert len(me["trends"]) == 1
+        assert me["trends"][0]["overall_score"] == 76.0

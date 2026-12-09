@@ -78,6 +78,7 @@ def test_heuristic_evaluation_fallback():
     assert 0 <= eval_res["vocabulary_score"] <= 100
     assert 0 <= eval_res["overall_score"] <= 100
     assert eval_res["overall_message"]
+    assert eval_res["suggested_improvement"]
     assert "suggested_framework" not in eval_res
     assert "framework_advice" not in eval_res
     assert len(eval_res["improvements"]) >= 1
@@ -177,4 +178,68 @@ async def test_topic_generation_fallback_without_key():
             assert topic.suggested_framework == "Pyramid Principle (Core Recommendation, 3 Pillars, Evidence)"
             assert topic.is_active is False
             assert topic.prompt
+
+
+@pytest.mark.parametrize(
+    "exercise_type,expected_keys",
+    [
+        ("speech_enhancer", ["clarity", "simplicity", "conciseness", "logical_flow"]),
+        ("introduction_builder", ["structure", "relevance", "confidence", "authenticity", "conciseness"]),
+        ("story_builder", ["narrative_structure", "coherence", "engagement", "specificity", "impact"]),
+    ],
+)
+def test_exercise_heuristic_rubrics(exercise_type, expected_keys):
+    res = evaluation_service._heuristic_evaluation(
+        topic_prompt="Explain or share a clear structured response for this prompt.",
+        transcript="Think of it like a library. First, I learned something useful because of a small mistake, and now I apply it every day.",
+        acoustic_metrics={
+            "pause_count": 1,
+            "long_pauses_duration": 0.0,
+            "vocal_steadiness_score": 82.0,
+            "volume_variation_score": 78.0,
+        },
+        transcription_metrics={"speaking_rate_wpm": 138.0, "filler_words_count": 0},
+        exercise_type=exercise_type,
+    )
+    assert res["exercise_type"] == exercise_type
+    assert [d["key"] for d in res["dimension_scores"]] == expected_keys
+    assert sum(d["weight"] for d in res["dimension_scores"]) == 100
+    assert res["suggested_improvement"]
+    expected_overall = int(round(sum(d["score"] * (d["weight"] / 100.0) for d in res["dimension_scores"])))
+    assert res["overall_score"] == expected_overall
+
+
+@pytest.mark.asyncio
+async def test_topic_generation_exercise_type_fallback():
+    with patch("services.topic.settings.OPENAI_API_KEY", None):
+        with SessionLocal() as db:
+            topic = await topic_service.generate_ai_topic(
+                user_id="fallback_enhancer_user",
+                db=db,
+                preferred_difficulty="Intermediate",
+                exercise_type="speech_enhancer",
+            )
+            assert topic.exercise_type == "speech_enhancer"
+            assert topic.prep_time_seconds == 30
+            assert topic.speaking_time_seconds == 90
+            assert topic.is_active is False
+
+
+def test_curated_topics_thirty_per_category_difficulty():
+    from collections import Counter
+    from db.seed import CURATED_TOPICS, seed_topics
+    from services.exercise_config import EXERCISE_CATEGORIES
+
+    counts = Counter(
+        (item.get("exercise_type", "timed_speaking"), item["category"], item["difficulty"])
+        for item in CURATED_TOPICS
+    )
+    for ex_type, cats in EXERCISE_CATEGORIES.items():
+        for cat in cats:
+            for diff in ("Beginner", "Intermediate", "Advanced"):
+                assert counts[(ex_type, cat["name"], diff)] >= 30
+
+    with SessionLocal() as db:
+        seed_topics(db)
+        assert seed_topics(db) == 0
 

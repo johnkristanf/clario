@@ -179,12 +179,26 @@ const FRAMEWORKS: FrameworkEntry[] = [
     match: ['ANALOGY'],
     name: 'Analogy Bridge',
     tier: 'specialized',
-    bestFor: 'Professional Comm · Explaining Complex Ideas',
+    bestFor: 'Speech Enhancer · Explaining Complex Ideas',
     summary: 'Demystify technical or abstract concepts by bridging from everyday intuition to the core mechanic.',
     steps: [
       { label: 'Familiar Concept', question: 'Anchor on something your listener already grasps.' },
       { label: 'Bridge', question: 'Connect the shared mechanic between both worlds.' },
       { label: 'New Concept', question: 'Land the unfamiliar idea with clarity.' },
+    ],
+  },
+  {
+    id: 'introduction-arc',
+    match: ['INTRODUCTION ARC', 'INTRO ARC'],
+    name: 'Introduction Arc',
+    tier: 'specialized',
+    bestFor: 'Introduction Builder · Situational Openings',
+    summary: 'Open with natural relevance, establish who you are clearly, and invite a real follow-up.',
+    steps: [
+      { label: 'Hook', question: 'Open with something relevant to this moment or listener.' },
+      { label: 'Who You Are', question: 'State your role or focus in plain, grounded language.' },
+      { label: 'Value', question: 'Share one concrete thing you bring or care about.' },
+      { label: 'Next Step', question: 'Leave a natural opening for conversation.' },
     ],
   },
   {
@@ -265,47 +279,93 @@ function getCategoryHeadline(category: string | null | undefined): string {
     : 'A proven blueprint to keep your ideas clear from opening to close.';
 }
 
-/** Dynamically parse "(A, B, C)" or "A -> B -> C" frameworks when not in preset table. */
-function parseCustomFramework(raw: string): { name: string; steps: FrameworkStep[] } | null {
-  const arrowParts = raw.split(/->|→/).map((s) => s.trim()).filter(Boolean);
-  if (arrowParts.length >= 2) {
-    const parenIdx = raw.indexOf('(');
-    const name = parenIdx > 0 ? raw.slice(0, parenIdx).trim() : 'Guided Structure';
-    const stepsSource =
-      parenIdx > 0
-        ? raw
-            .slice(parenIdx + 1, raw.endsWith(')') ? -1 : undefined)
-            .split(/->|→/)
-            .map((s) => s.trim())
-            .filter(Boolean)
-        : arrowParts;
+const PROSE_FRAMEWORK_STEPS: Record<string, FrameworkStep[]> = {
+  'chronological narration with a takeaway': [
+    { label: 'Beginning', question: 'Set the scene and how things start.' },
+    { label: 'Sequence', question: 'Walk through the key moments in order.' },
+    { label: 'Takeaway', question: 'Land the main lesson or why it matters.' },
+  ],
+  'direct address narration with thematic anchors': [
+    { label: 'Opening Address', question: 'Speak directly to your listener and set the moment.' },
+    { label: 'Thematic Anchors', question: 'Explore two or three core ideas or hopes.' },
+    { label: 'Closing Reflection', question: 'End with one clear truth to carry forward.' },
+  ],
+  'interest-based negotiation narration': [
+    { label: 'Shared Goal', question: 'Name the common outcome everyone cares about.' },
+    { label: 'Competing Interests', question: 'Surface what each stakeholder truly needs.' },
+    { label: 'Aligned Path', question: 'Propose a concrete compromise that moves everyone forward.' },
+  ],
+  'risk-benefit matrix narration': [
+    { label: 'Benefits', question: 'Explain the strongest upside and who gains.' },
+    { label: 'Risks', question: 'Address the real downsides and failure modes.' },
+    { label: 'Balanced Verdict', question: 'Weigh both sides and state your recommendation.' },
+  ],
+  'rank and justify (top 3 factors with evidence)': [
+    { label: 'Top Factor', question: 'Name your #1 factor and prove why it leads.' },
+    { label: 'Second & Third', question: 'Present your next two ranked factors with evidence.' },
+    { label: 'Synthesis', question: 'Summarize why this ranking holds together.' },
+  ],
+};
 
-    if (stepsSource.length >= 2) {
-      return {
-        name,
-        steps: stepsSource.map((label) => ({
-          label,
-          question: `Develop your ${label.toLowerCase()} clearly before moving on.`,
-        })),
-      };
+const GENERIC_STEPS: FrameworkStep[] = [
+  { label: 'Opening', question: 'State your core idea or stance clearly.' },
+  { label: 'Development', question: 'Support it with reasoning and concrete detail.' },
+  { label: 'Closing Takeaway', question: 'Tie your points together into one memorable finish.' },
+];
+
+function splitStepLabels(source: string): string[] {
+  const clean = source.trim();
+  const splitNonEmpty = (text: string, sep: RegExp) =>
+    text.split(sep).map((s) => s.trim()).filter(Boolean);
+
+  for (const sep of [/->|→/, /,/, /\s+vs\.?\s+/i, /\s+[–—+-]\s+/]) {
+    const parts = splitNonEmpty(clean, sep);
+    if (parts.length >= 2) return parts;
+  }
+
+  // Split unspaced hyphenated chains like "Claim-Evidence-Reason" (3+ parts avoids compound words like "Risk-Benefit")
+  const stripped = clean.replace(/\s+(?:Reflection|Framework|Method|Model|Arc)$/i, '');
+  const hyphenParts = splitNonEmpty(stripped, /[-–—]/);
+  return hyphenParts.length >= 3 ? hyphenParts : [];
+}
+
+function toCustomSteps(labels: string[]): FrameworkStep[] {
+  return labels.map((label) => ({
+    label,
+    question: `Develop your ${label.toLowerCase()} clearly before moving on.`,
+  }));
+}
+
+/** Dynamically parse delimited step lists (arrows, parens, commas, vs, or hyphen chains). */
+function parseCustomFramework(raw: string): { name: string; steps: FrameworkStep[] } | null {
+  const parenMatch = raw.match(/^(.+?)\s*\(([^)]+)\)$/);
+  if (parenMatch) {
+    const prefix = parenMatch[1].trim();
+    const inside = parenMatch[2].trim();
+    const insideLabels = splitStepLabels(inside);
+    if (insideLabels.length >= 2) {
+      return { name: prefix, steps: toCustomSteps(insideLabels) };
+    }
+    const prefixLabels = splitStepLabels(prefix);
+    if (prefixLabels.length >= 2) {
+      return { name: inside, steps: toCustomSteps(prefixLabels) };
     }
   }
 
-  const parenMatch = raw.match(/^(.+?)\s*\(([^)]+)\)$/);
-  if (parenMatch) {
-    const parts = parenMatch[2].split(',').map((s) => s.trim()).filter(Boolean);
-    if (parts.length >= 2) {
-      return {
-        name: parenMatch[1].trim(),
-        steps: parts.map((label) => ({
-          label,
-          question: `Anchor this part with a clear point on ${label.toLowerCase()}.`,
-        })),
-      };
-    }
+  const labels = splitStepLabels(raw);
+  if (labels.length >= 2) {
+    return {
+      name: /->|→/.test(raw) ? 'Guided Structure' : raw,
+      steps: toCustomSteps(labels),
+    };
   }
 
   return null;
+}
+
+function matchesPresetKeyword(titleUpper: string, keyword: string): boolean {
+  const boundaryEnd = keyword.length <= 4 ? '\\b' : '';
+  return new RegExp(`\\b${keyword}${boundaryEnd}`).test(titleUpper);
 }
 
 /** Returns framework name, category-fit headline, and ordered steps for the prep reminder. */
@@ -314,28 +374,31 @@ export function getFrameworkReminder(
   category?: string | null
 ): FrameworkReminder {
   const raw = (suggestedFramework ?? '').trim();
-  const upper = raw.toUpperCase();
   const headline = getCategoryHeadline(category);
 
+  if (!raw) {
+    return { name: FRAMEWORKS[0].name, headline, steps: FRAMEWORKS[0].steps };
+  }
+
+  // Match preset keywords against the title before "(...)" so parenthesized step words don't misclassify
+  const titleUpper = raw.replace(/\s*\([^)]*\)\s*$/, '').trim().toUpperCase();
   for (const entry of FRAMEWORKS) {
-    if (entry.match.some((m) => upper.includes(m))) {
+    if (entry.match.some((m) => matchesPresetKeyword(titleUpper, m))) {
       return { name: entry.name, headline, steps: entry.steps };
     }
   }
 
-  if (raw) {
-    const custom = parseCustomFramework(raw);
-    if (custom) {
-      return { name: custom.name, headline, steps: custom.steps };
-    }
+  const custom = parseCustomFramework(raw);
+  if (custom) {
+    return { name: custom.name, headline, steps: custom.steps };
   }
 
-  // Always fall back to PREP so prep phase always shows a concrete structure guide
-  return {
-    name: raw || FRAMEWORKS[0].name,
-    headline,
-    steps: FRAMEWORKS[0].steps,
-  };
+  const proseSteps = PROSE_FRAMEWORK_STEPS[raw.toLowerCase()];
+  if (proseSteps) {
+    return { name: raw, headline, steps: proseSteps };
+  }
+
+  return { name: raw, headline, steps: GENERIC_STEPS };
 }
 
 /** Returns steps for the given `suggested_framework` string, or PREP fallback. */

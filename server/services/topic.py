@@ -10,17 +10,14 @@ from models.topic import Topic
 from models.session import PracticeSession
 from models.evaluation import SpeechEvaluation
 from services.evaluation import get_prompt
+from services.exercise_config import (
+    EXERCISE_CATEGORIES,
+    EXERCISE_META,
+    EXERCISE_RUBRICS,
+    normalize_exercise_type,
+)
 
-TOPIC_CATEGORIES = [
-    {"name": "Self-expression", "description": "Articulate personal growth, values, and core philosophies."},
-    {"name": "Critical thinking", "description": "Analyze arguments, identify nuances, and think deeply."},
-    {"name": "Problem-solving", "description": "Structure solutions, evaluate trade-offs, and address complexity."},
-    {"name": "Storytelling", "description": "Engage listeners through narrative arcs and pivotal lessons."},
-    {"name": "Professional communication", "description": "Explain technical topics clearly and persuade stakeholders."},
-    {"name": "Argumentation", "description": "Defend positions with evidence and structured counter-arguments."},
-    {"name": "General knowledge", "description": "Synthesize societal principles, history, and broad concepts."},
-    {"name": "Spontaneous thinking", "description": "Think fast on your feet when confronted with novel prompts."},
-]
+TOPIC_CATEGORIES = EXERCISE_CATEGORIES["timed_speaking"]
 
 VALID_DIFFICULTIES = {"Beginner", "Intermediate", "Advanced"}
 
@@ -30,6 +27,69 @@ TOPIC_FRAMEWORKS = {
     "scqa": "SCQA (Situation, Complication, Question, Answer)",
     "pyramid principle": "Pyramid Principle (Core Recommendation, 3 Pillars, Evidence)",
     "star": "STAR Method (Situation, Task, Action, Result)",
+}
+
+EXERCISE_FALLBACK_TOPICS: dict[str, list[dict]] = {
+    "speech_enhancer": [
+        {
+            "category": "Non-technical friend",
+            "title": "How DNS Works",
+            "prompt": "Explain how typing a website name takes you to the right server without using technical jargon.",
+            "suggested_framework": EXERCISE_META["speech_enhancer"]["default_framework"],
+        },
+        {
+            "category": "10-year-old",
+            "title": "Why Vaccines Train Immunity",
+            "prompt": "Explain how a vaccine teaches the body to recognize a germ using a playful everyday comparison.",
+            "suggested_framework": EXERCISE_META["speech_enhancer"]["default_framework"],
+        },
+        {
+            "category": "Busy executive",
+            "title": "Latency vs Throughput",
+            "prompt": "Explain the difference between speed of one request and total capacity, in plain business terms.",
+            "suggested_framework": EXERCISE_META["speech_enhancer"]["default_framework"],
+        },
+    ],
+    "introduction_builder": [
+        {
+            "category": "Job Interview",
+            "title": "Role-Fit 60s Intro",
+            "prompt": "Introduce yourself to an interviewer by connecting your past focus, strengths, and why this role fits now.",
+            "suggested_framework": EXERCISE_META["introduction_builder"]["default_framework"],
+        },
+        {
+            "category": "Networking Event",
+            "title": "Memorable Event Intro",
+            "prompt": "Introduce yourself to someone you just met at a conference with a clear hook and natural follow-up.",
+            "suggested_framework": EXERCISE_META["introduction_builder"]["default_framework"],
+        },
+        {
+            "category": "Team Kickoff",
+            "title": "Project Kickoff Hello",
+            "prompt": "Introduce yourself to a new cross-functional team so they know how you work and how you can help.",
+            "suggested_framework": EXERCISE_META["introduction_builder"]["default_framework"],
+        },
+    ],
+    "story_builder": [
+        {
+            "category": "Everyday Mishap",
+            "title": "Locked Out in the Rain",
+            "prompt": "Turn an ordinary small inconvenience into an engaging story with tension, reaction, and a takeaway.",
+            "suggested_framework": EXERCISE_META["story_builder"]["default_framework"],
+        },
+        {
+            "category": "Unexpected Lesson",
+            "title": "The Overheard Conversation",
+            "prompt": "Share a brief ordinary moment that unexpectedly changed how you see a daily habit or relationship.",
+            "suggested_framework": EXERCISE_META["story_builder"]["default_framework"],
+        },
+        {
+            "category": "Small Win",
+            "title": "Fixing Something Broken",
+            "prompt": "Tell the story of a modest everyday problem you stuck with until it worked, and what changed after.",
+            "suggested_framework": EXERCISE_META["story_builder"]["default_framework"],
+        },
+    ],
 }
 
 FALLBACK_AI_TOPICS = [
@@ -90,11 +150,18 @@ class TopicService:
         seed_topics(db)
 
     @staticmethod
-    def get_daily_topic(user_id: str | None, db: Session, difficulty: str | None = None) -> Topic:
+    def get_daily_topic(
+        user_id: str | None,
+        db: Session,
+        difficulty: str | None = None,
+        exercise_type: str | None = None,
+        category: str | None = None,
+    ) -> Topic:
         """
         Gets a daily topic avoiding repetitive prompts from user's recent history.
         """
         TopicService.seed_initial_topics(db)
+        ex_type = normalize_exercise_type(exercise_type)
 
         # Find recent topic IDs practiced by user in past 10 sessions
         recent_topic_ids = []
@@ -107,9 +174,11 @@ class TopicService:
             ).all()
             recent_topic_ids = [tid for tid in recent_sessions if tid]
 
-        query = select(Topic).where(Topic.is_active == True)
+        query = select(Topic).where(Topic.is_active == True, Topic.exercise_type == ex_type)
         if difficulty:
             query = query.where(Topic.difficulty == difficulty)
+        if category:
+            query = query.where(Topic.category == category)
 
         # Exclude recent topic IDs if candidates remain
         if recent_topic_ids:
@@ -118,10 +187,17 @@ class TopicService:
             if fresh_topics:
                 return random.choice(fresh_topics)
 
-        # Fallback to any active topic
+        # Fallback to any active topic matching filters
         all_topics = db.scalars(query).all()
         if all_topics:
             return random.choice(all_topics)
+
+        # Relax category/difficulty within same exercise_type before creating fallback
+        relaxed = db.scalars(
+            select(Topic).where(Topic.is_active == True, Topic.exercise_type == ex_type)
+        ).all()
+        if relaxed:
+            return random.choice(relaxed)
 
         # Create one if somehow none exists
         default = Topic(**CURATED_TOPICS[0])
@@ -192,21 +268,57 @@ class TopicService:
         return None
 
     @staticmethod
+    def create_custom_topic(
+        user_id: str,
+        db: Session,
+        exercise_type: str,
+        title: str,
+        prompt: str,
+        category: str | None = None,
+        difficulty: str = "Intermediate",
+    ) -> Topic:
+        ex_type = normalize_exercise_type(exercise_type)
+        meta = EXERCISE_META[ex_type]
+        default_cats = EXERCISE_CATEGORIES[ex_type]
+        resolved_cat = (category or "").strip() or default_cats[0]["name"]
+        resolved_diff = difficulty if difficulty in VALID_DIFFICULTIES else "Intermediate"
+
+        topic = Topic(
+            exercise_type=ex_type,
+            category=resolved_cat[:64],
+            title=title.strip()[:255] or meta["name"],
+            prompt=prompt.strip(),
+            difficulty=resolved_diff,
+            prep_time_seconds=meta["prep_time_seconds"],
+            speaking_time_seconds=meta["speaking_time_seconds"],
+            suggested_framework=meta["default_framework"],
+            is_active=False,
+        )
+        db.add(topic)
+        db.commit()
+        db.refresh(topic)
+        return topic
+
+    @staticmethod
     async def generate_ai_topic(
         user_id: str,
         db: Session,
         preferred_category: str | None = None,
         preferred_difficulty: str | None = None,
         preferred_framework: str | None = None,
+        exercise_type: str | None = None,
     ) -> Topic:
         """
         Generates a fresh AI topic saved with is_active=False so it overrides
         the user's active prompt without mixing into the seeded shuffle pool.
         """
         TopicService.seed_initial_topics(db)
+        ex_type = normalize_exercise_type(exercise_type)
+        meta = EXERCISE_META[ex_type]
 
         difficulty = preferred_difficulty if preferred_difficulty in VALID_DIFFICULTIES else "Intermediate"
-        category_names = [c["name"] for c in TOPIC_CATEGORIES]
+        category_list = EXERCISE_CATEGORIES[ex_type]
+        category_names = [c["name"] for c in category_list]
         category_lookup = {name.lower(): name for name in category_names}
         resolved_category = (
             category_lookup.get(preferred_category.strip().lower())
@@ -214,7 +326,11 @@ class TopicService:
             else None
         )
         resolved_framework = TopicService._resolve_framework(preferred_framework)
-        allowed_frameworks = list(TOPIC_FRAMEWORKS.values())
+        allowed_frameworks = (
+            list(TOPIC_FRAMEWORKS.values())
+            if ex_type == "timed_speaking"
+            else [meta["default_framework"]]
+        )
 
         # Avoid recent practiced topics and recent AI-generated topics
         recent_practiced = db.scalars(
@@ -226,7 +342,7 @@ class TopicService:
         ).all()
         recent_ai = db.scalars(
             select(Topic.title)
-            .where(Topic.is_active == False)
+            .where(Topic.is_active == False, Topic.exercise_type == ex_type)
             .order_by(Topic.id.desc())
             .limit(5)
         ).all()
@@ -236,6 +352,7 @@ class TopicService:
         if settings.OPENAI_API_KEY:
             try:
                 generated = await TopicService._call_openai_topic(
+                    exercise_type=ex_type,
                     difficulty=difficulty,
                     preferred_category=resolved_category,
                     allowed_categories=category_names,
@@ -248,6 +365,7 @@ class TopicService:
 
         if not generated:
             generated = TopicService._fallback_ai_topic(
+                exercise_type=ex_type,
                 category=resolved_category,
                 framework=resolved_framework,
                 recent_titles=recent_titles,
@@ -258,16 +376,20 @@ class TopicService:
             resolved_category or random.choice(category_names),
         )
         title = str(generated.get("title") or "Fresh Perspective").strip()[:255]
-        prompt = str(generated.get("prompt") or "Share a clear, structured perspective on an idea that matters to you.").strip()
-        framework = resolved_framework or str(generated.get("suggested_framework") or TOPIC_FRAMEWORKS["prep"]).strip()[:128]
+        prompt = str(generated.get("prompt") or meta["objective"]).strip()
+        framework = (
+            resolved_framework
+            or str(generated.get("suggested_framework") or meta["default_framework"]).strip()[:128]
+        )
 
         topic = Topic(
+            exercise_type=ex_type,
             category=final_category[:64],
             title=title,
             prompt=prompt,
             difficulty=difficulty,
-            prep_time_seconds=30,
-            speaking_time_seconds=120,
+            prep_time_seconds=meta["prep_time_seconds"],
+            speaking_time_seconds=meta["speaking_time_seconds"],
             suggested_framework=framework,
             is_active=False,
         )
@@ -278,6 +400,7 @@ class TopicService:
 
     @staticmethod
     async def _call_openai_topic(
+        exercise_type: str,
         difficulty: str,
         preferred_category: str | None,
         allowed_categories: list[str],
@@ -288,6 +411,7 @@ class TopicService:
         client = AsyncOpenAI(api_key=settings.OPENAI_API_KEY)
         system_prompt = get_prompt("topic_generation_system.md")
         user_template = get_prompt("topic_generation_user.md")
+        meta = EXERCISE_META[exercise_type]
 
         user_content = (
             user_template
@@ -298,6 +422,13 @@ class TopicService:
             .replace("{allowed_frameworks}", ", ".join(allowed_frameworks))
             .replace("{recent_topics}", ", ".join(recent_titles) if recent_titles else "None")
         )
+        if exercise_type != "timed_speaking":
+            user_content = (
+                f"Exercise Mode: {meta['name']} ({exercise_type})\n"
+                f"Exercise Objective: {meta['objective']}\n"
+                f"Prep/Speak Timing: {meta['prep_time_seconds']}s prep, {meta['speaking_time_seconds']}s speak\n"
+                + user_content
+            )
 
         response = await client.responses.create(
             model=settings.OPENAI_MODEL or "gpt-6-luna",
@@ -316,11 +447,12 @@ class TopicService:
 
     @staticmethod
     def _fallback_ai_topic(
+        exercise_type: str,
         category: str | None,
         framework: str | None,
         recent_titles: list[str],
     ) -> dict:
-        candidates = FALLBACK_AI_TOPICS
+        candidates = EXERCISE_FALLBACK_TOPICS.get(exercise_type, FALLBACK_AI_TOPICS)
         if category:
             cat_matches = [t for t in candidates if t["category"] == category]
             if cat_matches:

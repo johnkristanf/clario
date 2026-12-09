@@ -39,15 +39,25 @@ class TranscriptAnalysisSegment(BaseModel):
     end: float | None = None
 
 
+class DimensionScoreItem(BaseModel):
+    key: str
+    label: str
+    weight: int
+    score: int
+    description: str | None = None
+
+
 class SpeechEvaluationResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: str
     session_id: str
+    exercise_type: str = "timed_speaking"
 
-    # 7 Dimension Scores
+    # Dimension Scores
     overall_score: int
     overall_message: str | None = None
+    dimension_scores: list[DimensionScoreItem] = []
     clarity_score: int
     structure_score: int
     fluency_score: int
@@ -73,6 +83,7 @@ class SpeechEvaluationResponse(BaseModel):
     # AI Guidance
     strengths: list[str] = []
     improvements: list[ImprovementItem | str] = []
+    suggested_improvement: str | None = None
     transcript_analysis: list[TranscriptAnalysisSegment] = []
     comparison_to_previous: str | None = None
 

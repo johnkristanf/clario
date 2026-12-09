@@ -1,5 +1,6 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
+import { getExerciseMeta } from '@/constants/exercises';
 import { Colors, Fonts, Spacing, Typography } from '@/constants/theme';
 import { SpeechEvaluation } from '@/types';
 
@@ -8,50 +9,25 @@ interface DimensionScoreCardProps {
 }
 
 export function DimensionScoreCard({ evaluation }: DimensionScoreCardProps) {
-  const dimensions = [
-    {
-      name: 'Clarity of Thought',
-      score: evaluation.clarity_score,
-      source: 'Transcript Analysis',
-      desc: 'Clarity of core idea delivery',
-    },
-    {
-      name: 'Structure',
-      score: evaluation.structure_score,
-      source: 'Transcript Analysis',
-      desc: 'Beginning, middle, and conclusion logic',
-    },
-    {
-      name: 'Fluency',
-      score: evaluation.fluency_score,
-      source: 'Audio & Transcript',
-      desc: 'Seamless speech flow and minimal fillers',
-    },
-    {
-      name: 'Vocabulary',
-      score: evaluation.vocabulary_score,
-      source: 'Transcript Analysis',
-      desc: 'Precision and diversity of word choice',
-    },
-    {
-      name: 'Grammar',
-      score: evaluation.grammar_score,
-      source: 'Transcript Analysis',
-      desc: 'Syntactic consistency and construction',
-    },
-    {
-      name: 'Relevance',
-      score: evaluation.relevance_score,
-      source: 'Transcript Analysis',
-      desc: 'Direct alignment to prompt topic',
-    },
-    {
-      name: 'Confidence & Delivery',
-      score: evaluation.confidence_score,
-      source: 'Audio Acoustic Analysis',
-      desc: 'Pacing, vocal steadiness, and dynamics',
-    },
-  ];
+  const customDims = evaluation.dimension_scores ?? [];
+  const hasCustom = customDims.length > 0 && evaluation.exercise_type && evaluation.exercise_type !== 'timed_speaking';
+  const exMeta = getExerciseMeta(evaluation.exercise_type);
+
+  const dimensions = hasCustom
+    ? customDims.map((d) => ({
+        name: d.label,
+        score: d.score,
+        weight: d.weight,
+      }))
+    : [
+        { name: 'Clarity of Thought', score: evaluation.clarity_score, weight: null as number | null },
+        { name: 'Structure', score: evaluation.structure_score, weight: null as number | null },
+        { name: 'Fluency', score: evaluation.fluency_score, weight: null as number | null },
+        { name: 'Vocabulary', score: evaluation.vocabulary_score, weight: null as number | null },
+        { name: 'Grammar', score: evaluation.grammar_score, weight: null as number | null },
+        { name: 'Relevance', score: evaluation.relevance_score, weight: null as number | null },
+        { name: 'Confidence & Delivery', score: evaluation.confidence_score, weight: null as number | null },
+      ];
 
   const getScoreColor = (score: number) => {
     if (score >= 80) return Colors.dark.success;
@@ -62,8 +38,14 @@ export function DimensionScoreCard({ evaluation }: DimensionScoreCardProps) {
   return (
     <View style={styles.card}>
       <View style={styles.header}>
-        <Text style={styles.title}>Communication Dimensions</Text>
-        <Text style={styles.subtitle}>7 measurable facets of spoken articulation</Text>
+        <Text style={styles.title}>
+          {hasCustom ? 'Grading Criteria' : 'Communication Dimensions'}
+        </Text>
+        <Text style={styles.subtitle}>
+          {hasCustom
+            ? `${dimensions.length} weighted dimensions for ${exMeta.title}`
+            : '7 measurable facets of spoken articulation'}
+        </Text>
       </View>
 
       <View style={styles.tilesGrid}>
@@ -76,6 +58,9 @@ export function DimensionScoreCard({ evaluation }: DimensionScoreCardProps) {
                 <Text style={styles.tileName} numberOfLines={1}>
                   {dim.name}
                 </Text>
+                {dim.weight !== null && (
+                  <Text style={styles.tileWeight}>{dim.weight}%</Text>
+                )}
               </View>
               <View style={styles.tileBottomRow}>
                 <Text style={styles.tileScore}>
@@ -146,6 +131,12 @@ const styles = StyleSheet.create({
     color: Colors.dark.textSecondary,
     fontFamily: Fonts.sansMedium,
     flex: 1,
+  },
+  tileWeight: {
+    ...Typography.bodySmall,
+    color: Colors.dark.textMuted,
+    fontSize: 11,
+    fontVariant: ['tabular-nums'],
   },
   tileBottomRow: {
     flexDirection: 'row',

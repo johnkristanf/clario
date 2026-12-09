@@ -37,6 +37,7 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
     autoRefreshToken: !isWebSSR,
     persistSession: !isWebSSR,
     detectSessionInUrl: false,
+    flowType: 'pkce',
   },
 });
 

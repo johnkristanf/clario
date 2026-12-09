@@ -1,10 +1,26 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
+import { Platform } from 'react-native';
+import { isRunningInExpoGo } from 'expo';
 import { Session, User } from '@supabase/supabase-js';
 import * as WebBrowser from 'expo-web-browser';
 import * as Linking from 'expo-linking';
-import { GoogleSignin, statusCodes } from '@react-native-google-signin/google-signin';
 import { supabase } from '@/services/supabase';
 import { authService } from '@/services/api';
+
+type GoogleSigninModule = typeof import('@react-native-google-signin/google-signin');
+
+// Native Google Sign-In throws at import time in Expo Go (RNGoogleSignin TurboModule missing)
+function getGoogleSignin(): GoogleSigninModule | null {
+  if (Platform.OS === 'web' || isRunningInExpoGo()) {
+    return null;
+  }
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    return require('@react-native-google-signin/google-signin') as GoogleSigninModule;
+  } catch {
+    return null;
+  }
+}
 
 // Ensures any in-app browser auth session completes smoothly
 WebBrowser.maybeCompleteAuthSession();
@@ -30,35 +46,21 @@ interface AuthState {
   ) => Promise<{ success: boolean; error: string | null }>;
 }
 
+// RN's built-in URL.hash truncates at '/' and struggles with custom schemes (exp://, clario://)
 export function parseOAuthUrl(url: string) {
-  try {
-    const parsed = new URL(url);
-    const searchParams = parsed.searchParams;
-    const hashParams = new URLSearchParams(parsed.hash ? parsed.hash.replace(/^#/, '') : '');
+  const [withoutHash, hashPart = ''] = url.split('#');
+  const queryPart = withoutHash.includes('?') ? withoutHash.split('?').slice(1).join('?') : '';
+  const searchParams = new URLSearchParams(queryPart);
+  const hashParams = new URLSearchParams(hashPart);
 
-    const code = searchParams.get('code') || hashParams.get('code');
-    const accessToken = searchParams.get('access_token') || hashParams.get('access_token');
-    const refreshToken = searchParams.get('refresh_token') || hashParams.get('refresh_token');
-    const error = searchParams.get('error') || hashParams.get('error');
-    const errorDescription =
-      searchParams.get('error_description') || hashParams.get('error_description');
+  const code = searchParams.get('code') || hashParams.get('code');
+  const accessToken = searchParams.get('access_token') || hashParams.get('access_token');
+  const refreshToken = searchParams.get('refresh_token') || hashParams.get('refresh_token');
+  const error = searchParams.get('error') || hashParams.get('error');
+  const errorDescription =
+    searchParams.get('error_description') || hashParams.get('error_description');
 
-    return { code, accessToken, refreshToken, error, errorDescription };
-  } catch {
-    const queryPart = url.includes('?') ? url.split('?')[1].split('#')[0] : '';
-    const hashPart = url.includes('#') ? url.split('#')[1] : '';
-    const searchParams = new URLSearchParams(queryPart);
-    const hashParams = new URLSearchParams(hashPart);
-
-    const code = searchParams.get('code') || hashParams.get('code');
-    const accessToken = searchParams.get('access_token') || hashParams.get('access_token');
-    const refreshToken = searchParams.get('refresh_token') || hashParams.get('refresh_token');
-    const error = searchParams.get('error') || hashParams.get('error');
-    const errorDescription =
-      searchParams.get('error_description') || hashParams.get('error_description');
-
-    return { code, accessToken, refreshToken, error, errorDescription };
-  }
+  return { code, accessToken, refreshToken, error, errorDescription };
 }
 
 const AuthContext = createContext<AuthState | undefined>(undefined);
@@ -67,7 +69,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const processedCodes = React.useRef<Set<string>>(new Set());
+  const oauthCodePromises = React.useRef<
+    Map<string, Promise<{ success: boolean; error: string | null }>>
+  >(new Map());
 
   // Sync the authenticated user to the backend
   const syncUser = useCallback(async (s: Session) => {
@@ -109,36 +113,45 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
         // 1. PKCE Flow (Exchange authorization code for session)
         if (code) {
-          if (processedCodes.current.has(code)) {
-            const { data: currentSession } = await supabase.auth.getSession();
-            if (currentSession.session) {
-              setSession(currentSession.session);
-              setUser(currentSession.session.user);
+          const existing = oauthCodePromises.current.get(code);
+          if (existing) {
+            return await existing;
+          }
+
+          const exchangePromise = (async (): Promise<{
+            success: boolean;
+            error: string | null;
+          }> => {
+            const { data, error: exchangeError } = await supabase.auth.exchangeCodeForSession(code);
+
+            if (exchangeError) {
+              // Check if already active
+              const { data: currentSession } = await supabase.auth.getSession();
+              if (currentSession.session) {
+                setSession(currentSession.session);
+                setUser(currentSession.session.user);
+                await syncUser(currentSession.session);
+                return { success: true, error: null };
+              }
+              return { success: false, error: exchangeError.message };
+            }
+
+            if (data.session) {
+              setSession(data.session);
+              setUser(data.session.user);
+              await syncUser(data.session);
               return { success: true, error: null };
             }
-          }
 
-          processedCodes.current.add(code);
-          const { data, error: exchangeError } = await supabase.auth.exchangeCodeForSession(code);
+            return { success: false, error: 'Failed to establish session from authorization code' };
+          })();
 
-          if (exchangeError) {
-            // Check if already active
-            const { data: currentSession } = await supabase.auth.getSession();
-            if (currentSession.session) {
-              setSession(currentSession.session);
-              setUser(currentSession.session.user);
-              await syncUser(currentSession.session);
-              return { success: true, error: null };
-            }
-            return { success: false, error: exchangeError.message };
+          oauthCodePromises.current.set(code, exchangePromise);
+          const result = await exchangePromise;
+          if (!result.success) {
+            oauthCodePromises.current.delete(code);
           }
-
-          if (data.session) {
-            setSession(data.session);
-            setUser(data.session.user);
-            await syncUser(data.session);
-            return { success: true, error: null };
-          }
+          return result;
         }
 
         // 2. Implicit Flow (Tokens in fragment)
@@ -178,17 +191,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   useEffect(() => {
-    // Configure Google Sign-In with Web Client ID if available
-    const webClientId = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID;
-    const iosClientId = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID;
-    try {
-      GoogleSignin.configure({
-        scopes: ['email', 'profile'],
-        webClientId: webClientId || undefined,
-        iosClientId: iosClientId || undefined,
-      });
-    } catch (err) {
-      console.warn('GoogleSignin.configure error:', err);
+    // Configure native Google Sign-In only in native builds (unavailable in Expo Go / Web)
+    const googleSignin = getGoogleSignin();
+    if (googleSignin) {
+      const webClientId = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID;
+      const iosClientId = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID;
+      try {
+        googleSignin.GoogleSignin.configure({
+          scopes: ['email', 'profile'],
+          webClientId: webClientId || undefined,
+          iosClientId: iosClientId || undefined,
+        });
+      } catch (err) {
+        console.warn('GoogleSignin.configure error:', err);
+      }
     }
 
     // Restore persisted session on mount
@@ -206,40 +222,66 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (s) syncUser(s);
     });
 
-    return () => sub.subscription.unsubscribe();
-  }, [syncUser]);
+    // Catch OAuth deep links directly (Android openAuthSessionAsync can return 'dismiss' before 'url' fires)
+    const processIncomingOAuthUrl = (url: string | null) => {
+      if (!url) return;
+      const parsed = parseOAuthUrl(url);
+      if (parsed.code || (parsed.accessToken && parsed.refreshToken)) {
+        void handleOAuthCallback(url);
+      }
+    };
+
+    Linking.getInitialURL().then(processIncomingOAuthUrl).catch(() => {});
+    const linkingSub = Linking.addEventListener('url', ({ url }) => {
+      processIncomingOAuthUrl(url);
+    });
+
+    return () => {
+      sub.subscription.unsubscribe();
+      linkingSub.remove();
+    };
+  }, [handleOAuthCallback, syncUser]);
 
   const signInWithGoogle = useCallback(async (): Promise<{ success: boolean; error: string | null }> => {
     try {
-      // 1. Primary: Native Google Account Picker inside the app (Google Play Services / One Tap)
-      try {
-        await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
-        const signinResult = await GoogleSignin.signIn();
-
-        const idToken = signinResult.data?.idToken || (signinResult as any)?.idToken;
-        if (idToken) {
-          const { data, error: idTokenError } = await supabase.auth.signInWithIdToken({
-            provider: 'google',
-            token: idToken,
-          });
-
-          if (idTokenError) throw idTokenError;
-
-          if (data.session) {
-            setSession(data.session);
-            setUser(data.session.user);
-            await syncUser(data.session);
-            return { success: true, error: null };
+      // 1. Primary (preview/dev/prod native builds): Native Google Account Picker
+      const googleSignin = getGoogleSignin();
+      if (googleSignin) {
+        try {
+          await googleSignin.GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
+          const signinResult = await googleSignin.GoogleSignin.signIn();
+          if (signinResult.type === 'cancelled') {
+            return { success: false, error: null };
           }
+
+          const idToken = signinResult.data?.idToken || (signinResult as any)?.idToken;
+          if (idToken) {
+            const { data, error: idTokenError } = await supabase.auth.signInWithIdToken({
+              provider: 'google',
+              token: idToken,
+            });
+
+            if (idTokenError) throw idTokenError;
+
+            if (data.session) {
+              setSession(data.session);
+              setUser(data.session.user);
+              await syncUser(data.session);
+              return { success: true, error: null };
+            }
+          }
+        } catch (nativeErr: any) {
+          if (nativeErr?.code === googleSignin.statusCodes.SIGN_IN_CANCELLED) {
+            return { success: false, error: null };
+          }
+          if (nativeErr?.code === googleSignin.statusCodes.IN_PROGRESS) {
+            return { success: false, error: 'Sign in is already in progress' };
+          }
+          console.warn(
+            'Native Google Sign-In bypassed or unavailable, trying In-App Session fallback:',
+            nativeErr
+          );
         }
-      } catch (nativeErr: any) {
-        if (nativeErr?.code === statusCodes.SIGN_IN_CANCELLED) {
-          return { success: false, error: null };
-        }
-        if (nativeErr?.code === statusCodes.IN_PROGRESS) {
-          return { success: false, error: 'Sign in is already in progress' };
-        }
-        console.warn('Native Google Sign-In bypassed or unavailable, trying In-App Session fallback:', nativeErr);
       }
 
       // 2. In-App Sheet Fallback: Uses an in-app overlay (not an external browser application)
@@ -278,10 +320,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [handleOAuthCallback, syncUser]);
 
   const signOut = useCallback(async () => {
-    try {
-      await GoogleSignin.signOut();
-    } catch {
-      // ignore
+    const googleSignin = getGoogleSignin();
+    if (googleSignin) {
+      try {
+        await googleSignin.GoogleSignin.signOut();
+      } catch {
+        // ignore
+      }
     }
     await supabase.auth.signOut();
     setUser(null);

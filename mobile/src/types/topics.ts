@@ -1,7 +1,14 @@
 export type TopicDifficulty = 'Beginner' | 'Intermediate' | 'Advanced';
 
+export type ExerciseType =
+  | 'timed_speaking'
+  | 'speech_enhancer'
+  | 'introduction_builder'
+  | 'story_builder';
+
 export interface Topic {
   id: number;
+  exercise_type?: ExerciseType;
   category: string;
   title: string;
   prompt: string;

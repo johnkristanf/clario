@@ -8,6 +8,7 @@ class Topic(Base, TimestampMixin):
     __tablename__ = "topics"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    exercise_type: Mapped[str] = mapped_column(String(32), default="timed_speaking", index=True, nullable=False)
     category: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     prompt: Mapped[str] = mapped_column(Text, nullable=False)

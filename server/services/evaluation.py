@@ -4,6 +4,11 @@ from functools import lru_cache
 from pathlib import Path
 from openai import AsyncOpenAI
 from core.config import settings
+from services.exercise_config import (
+    EXERCISE_META,
+    EXERCISE_RUBRICS,
+    normalize_exercise_type,
+)
 
 PROMPTS_DIR = Path(__file__).resolve().parent.parent / "prompts"
 
@@ -23,11 +28,13 @@ class EvaluationService:
         acoustic_metrics: dict,
         transcription_metrics: dict,
         previous_evaluation: dict | None = None,
+        exercise_type: str | None = None,
     ) -> dict:
         """
-        Evaluates speech across the 7 dimensions, combining Librosa acoustics and transcript.
+        Evaluates speech using exercise-specific weighted dimensions, combining Librosa acoustics and transcript.
         Calls OpenAI if key available, otherwise uses calibrated heuristic evaluator.
         """
+        ex_type = normalize_exercise_type(exercise_type)
         result = None
         if settings.OPENAI_API_KEY:
             try:
@@ -39,6 +46,7 @@ class EvaluationService:
                     acoustic_metrics=acoustic_metrics,
                     transcription_metrics=transcription_metrics,
                     previous_evaluation=previous_evaluation,
+                    exercise_type=ex_type,
                 )
             except Exception as e:
                 print(f"[EvaluationService] OpenAI API error: {e}. Falling back to heuristic engine.")
@@ -50,10 +58,13 @@ class EvaluationService:
                 acoustic_metrics=acoustic_metrics,
                 transcription_metrics=transcription_metrics,
                 previous_evaluation=previous_evaluation,
+                exercise_type=ex_type,
             )
 
         return EvaluationService._finalize_evaluation(
-            result, transcription_metrics.get("word_timings") or []
+            result,
+            transcription_metrics.get("word_timings") or [],
+            exercise_type=ex_type,
         )
 
     @staticmethod
@@ -65,8 +76,12 @@ class EvaluationService:
         acoustic_metrics: dict,
         transcription_metrics: dict,
         previous_evaluation: dict | None = None,
+        exercise_type: str | None = None,
     ) -> dict | None:
         client = AsyncOpenAI(api_key=settings.OPENAI_API_KEY)
+        ex_type = normalize_exercise_type(exercise_type)
+        meta = EXERCISE_META[ex_type]
+        rubric = EXERCISE_RUBRICS[ex_type]
 
         system_prompt = get_prompt("speech_evaluation_system.md")
         user_template = get_prompt("speech_evaluation_user.md")
@@ -88,6 +103,21 @@ class EvaluationService:
             .replace("{vocal_steadiness_score}", str(acoustic_metrics.get("vocal_steadiness_score")))
             .replace("{previous_session}", prev_session_str)
         )
+
+        if ex_type != "timed_speaking":
+            rubric_lines = "\n".join(
+                f"- {d['key']} ({d['label']}, {d['weight']}%): {d['description']}"
+                for d in rubric
+            )
+            user_content = (
+                f"Exercise Mode: {meta['name']} ({ex_type})\n"
+                f"Skill Focus: {meta['skill']}\n"
+                f"Objective: {meta['objective']}\n"
+                f"Weighted Grading Rubric (score each 0-100 in a `dimension_scores_map` JSON object AND compute weighted `overall_score`):\n"
+                f"{rubric_lines}\n"
+                f"Also include `suggested_improvement` (one concrete, actionable next-step sentence).\n\n"
+                + user_content
+            )
 
         response = await client.responses.create(
             model=settings.OPENAI_MODEL or "gpt-6-luna",
@@ -111,9 +141,12 @@ class EvaluationService:
         acoustic_metrics: dict,
         transcription_metrics: dict,
         previous_evaluation: dict | None = None,
+        exercise_type: str | None = None,
     ) -> dict:
+        ex_type = normalize_exercise_type(exercise_type)
         words = transcript.lower().split()
         total_words = max(len(words), 1)
+        lower_text = transcript.lower()
 
         # 1. Fluency Score (penalize fillers and long pauses)
         filler_count = transcription_metrics.get("filler_words_count", 0)
@@ -132,13 +165,13 @@ class EvaluationService:
 
         # 3. Relevance Score (overlap with topic keywords)
         prompt_keywords = {w.lower() for w in topic_prompt.split() if len(w) > 3}
-        matches = sum(1 for kw in prompt_keywords if kw in transcript.lower())
+        matches = sum(1 for kw in prompt_keywords if kw in lower_text)
         overlap_ratio = matches / max(len(prompt_keywords), 1)
         relevance_score = int(min(max(overlap_ratio * 40 + 60, 50.0), 98.0))
 
         # 4. Structure Score (presence of transition / framework markers)
         structure_markers = ["first", "second", "because", "for example", "instance", "therefore", "in conclusion", "summarize", "point", "reason"]
-        marker_hits = sum(1 for m in structure_markers if m in transcript.lower())
+        marker_hits = sum(1 for m in structure_markers if m in lower_text)
         structure_score = int(min(60 + marker_hits * 8, 95))
 
         # 5. Grammar & Clarity
@@ -153,16 +186,91 @@ class EvaluationService:
         vol_dyn = acoustic_metrics.get("volume_variation_score", 70.0)
         confidence_score = int((wpm_score * 0.4) + (steadiness * 0.3) + (vol_dyn * 0.3))
 
-        # Overall Score
-        overall_score = int(
-            (clarity_score * 0.20)
-            + (structure_score * 0.20)
-            + (fluency_score * 0.15)
-            + (vocabulary_score * 0.15)
-            + (grammar_score * 0.10)
-            + (relevance_score * 0.10)
-            + (confidence_score * 0.10)
-        )
+        # Exercise-specific heuristics & weighted overall score
+        if ex_type == "speech_enhancer":
+            analogy_hits = sum(1 for m in ("like", "imagine", "think of", "for example", "for instance", "similar to", "just like") if m in lower_text)
+            long_word_ratio = sum(1 for w in words if len(w) >= 10) / total_words
+            simplicity_score = int(min(max(82 + analogy_hits * 5 - long_word_ratio * 110, 48), 96))
+            conciseness_score = int(min(max(fluency_score * 0.65 + (1 - min(total_words / 280, 0.4)) * 35, 48), 95))
+            logical_flow_score = int(min(max(structure_score * 0.7 + clarity_score * 0.3, 50), 96))
+            dim_map = {
+                "clarity": clarity_score,
+                "simplicity": simplicity_score,
+                "conciseness": conciseness_score,
+                "logical_flow": logical_flow_score,
+            }
+            suggested_improvement = (
+                "Anchor your explanation with one concrete everyday analogy early, then trim any multi-clause jargon."
+                if simplicity_score < 78
+                else "Keep your plain-language comparison crisp and close with a one-sentence summary."
+            )
+        elif ex_type == "introduction_builder":
+            natural_markers = sum(1 for m in ("i'm", "i am", "currently", "lately", "excited", "love", "enjoy", "helping", "building") if m in lower_text)
+            authenticity_score = int(min(max(70 + natural_markers * 5 - filler_ratio * 40, 48), 95))
+            conciseness_score = int(min(max(86 - max(total_words - 165, 0) * 0.25 - filler_count * 2, 48), 96))
+            dim_map = {
+                "structure": structure_score,
+                "relevance": relevance_score,
+                "confidence": confidence_score,
+                "authenticity": authenticity_score,
+                "conciseness": conciseness_score,
+            }
+            suggested_improvement = (
+                "Open with a clear hook about what you focus on, connect it to this setting, and trim extra background details."
+            )
+        elif ex_type == "story_builder":
+            story_markers = sum(1 for m in ("when", "then", "suddenly", "realized", "learned", "changed", "after", "finally", "felt") if m in lower_text)
+            narrative_structure_score = int(min(max(62 + marker_hits * 5 + story_markers * 4, 48), 96))
+            coherence_score = int(min(max((structure_score + clarity_score) * 0.5, 50), 95))
+            engagement_score = int(min(max(confidence_score * 0.5 + vol_dyn * 0.3 + story_markers * 3, 50), 96))
+            specificity_score = int(min(max(vocabulary_score * 0.65 + (1 if any(c.isdigit() for c in transcript) else 0) * 10 + 20, 48), 95))
+            impact_markers = sum(1 for m in ("learned", "taught", "takeaway", "realized", "now i", "changed") if m in lower_text)
+            impact_score = int(min(max(64 + impact_markers * 9 + overlap_ratio * 15, 48), 96))
+            dim_map = {
+                "narrative_structure": narrative_structure_score,
+                "coherence": coherence_score,
+                "engagement": engagement_score,
+                "specificity": specificity_score,
+                "impact": impact_score,
+            }
+            suggested_improvement = (
+                "End your story by explaining what you learned or how the experience changed your approach."
+                if impact_score < 80
+                else "Sharpen the sensory detail in your turning point so the listener pictures the scene right away."
+            )
+        else:
+            dim_map = {
+                "clarity": clarity_score,
+                "structure": structure_score,
+                "fluency": fluency_score,
+                "vocabulary": vocabulary_score,
+                "grammar": grammar_score,
+                "relevance": relevance_score,
+                "confidence": confidence_score,
+            }
+            if filler_count > 2:
+                suggested_improvement = (
+                    f"Focus on replacing your {filler_count} filler words with brief silent pauses between points. "
+                    "Slowing slightly before transitions will make your core argument land with sharper authority."
+                )
+            elif structure_score < 76:
+                suggested_improvement = (
+                    "State your main point in the opening sentence and signal transitions explicitly with phrases like 'first' or 'for example'. "
+                    "Closing with a one-sentence summary will tie your reasoning together cleanly."
+                )
+            elif long_pause_dur > 1.5:
+                suggested_improvement = (
+                    "Outline two supporting points during prep so you can move smoothly from idea to example without long mid-sentence pauses. "
+                    "Keep your pacing steady around 135-150 WPM as you close."
+                )
+            else:
+                suggested_improvement = (
+                    "Anchor each main reason with one concrete, specific example so your point feels tangible. "
+                    "End on a crisp concluding sentence that echoes your opening stance."
+                )
+
+        rubric = EXERCISE_RUBRICS[ex_type]
+        overall_score = int(sum(dim_map[d["key"]] * (d["weight"] / 100.0) for d in rubric))
 
         sentences = [
             s.strip()
@@ -258,8 +366,10 @@ class EvaluationService:
             overall_message = "Good practice round; focus on anchoring one clear point and reducing hesitation pauses."
 
         result = {
+            "exercise_type": ex_type,
             "overall_score": overall_score,
             "overall_message": overall_message,
+            "dimension_scores_map": dim_map,
             "clarity_score": clarity_score,
             "structure_score": structure_score,
             "fluency_score": fluency_score,
@@ -269,11 +379,14 @@ class EvaluationService:
             "confidence_score": confidence_score,
             "strengths": strengths,
             "improvements": improvements,
+            "suggested_improvement": suggested_improvement,
             "transcript_analysis": transcript_analysis,
             "comparison_to_previous": comparison,
         }
         return EvaluationService._finalize_evaluation(
-            result, transcription_metrics.get("word_timings") or []
+            result,
+            transcription_metrics.get("word_timings") or [],
+            exercise_type=ex_type,
         )
 
     @staticmethod
@@ -336,12 +449,75 @@ class EvaluationService:
         )
 
     @staticmethod
-    def _finalize_evaluation(result: dict, word_timings: list[dict]) -> dict:
-        """Normalizes improvements and transcript_analysis and attaches audio timestamps."""
+    def _finalize_evaluation(
+        result: dict,
+        word_timings: list[dict],
+        exercise_type: str | None = None,
+    ) -> dict:
+        """Normalizes improvements, transcript_analysis, and weighted dimension_scores."""
+        ex_type = normalize_exercise_type(exercise_type or result.get("exercise_type"))
+        result["exercise_type"] = ex_type
         result.pop("suggested_framework", None)
         result.pop("framework_advice", None)
         if "overall_message" in result and result["overall_message"] is not None:
             result["overall_message"] = str(result["overall_message"]).strip() or None
+        if "suggested_improvement" in result and result["suggested_improvement"] is not None:
+            result["suggested_improvement"] = str(result["suggested_improvement"]).strip() or None
+
+        # Normalize weighted dimension_scores from dimension_scores_map or legacy score fields
+        rubric = EXERCISE_RUBRICS[ex_type]
+        raw_map = result.pop("dimension_scores_map", None) or {}
+        if not isinstance(raw_map, dict):
+            raw_map = {}
+
+        fallback_overall = int(result.get("overall_score", 75) or 75)
+        dimension_scores = []
+        for spec in rubric:
+            key = spec["key"]
+            raw_val = raw_map.get(key)
+            if raw_val is None:
+                raw_val = result.get(f"{key}_score")
+            if raw_val is None:
+                raw_val = fallback_overall
+            score = max(0, min(100, int(round(float(raw_val)))))
+            dimension_scores.append({
+                "key": key,
+                "label": spec["label"],
+                "weight": spec["weight"],
+                "score": score,
+                "description": spec["description"],
+            })
+        result["dimension_scores"] = dimension_scores
+
+        if ex_type != "timed_speaking" and dimension_scores:
+            result["overall_score"] = int(
+                round(sum(d["score"] * (d["weight"] / 100.0) for d in dimension_scores))
+            )
+            by_key = {d["key"]: d["score"] for d in dimension_scores}
+            if ex_type == "speech_enhancer":
+                result.setdefault("clarity_score", by_key.get("clarity", fallback_overall))
+                result.setdefault("structure_score", by_key.get("logical_flow", fallback_overall))
+                result.setdefault("fluency_score", by_key.get("conciseness", fallback_overall))
+                result.setdefault("vocabulary_score", by_key.get("simplicity", fallback_overall))
+                result.setdefault("grammar_score", by_key.get("clarity", fallback_overall))
+                result.setdefault("relevance_score", by_key.get("clarity", fallback_overall))
+                result.setdefault("confidence_score", fallback_overall)
+            elif ex_type == "introduction_builder":
+                result.setdefault("clarity_score", by_key.get("conciseness", fallback_overall))
+                result.setdefault("structure_score", by_key.get("structure", fallback_overall))
+                result.setdefault("fluency_score", by_key.get("conciseness", fallback_overall))
+                result.setdefault("vocabulary_score", by_key.get("authenticity", fallback_overall))
+                result.setdefault("grammar_score", by_key.get("structure", fallback_overall))
+                result.setdefault("relevance_score", by_key.get("relevance", fallback_overall))
+                result.setdefault("confidence_score", by_key.get("confidence", fallback_overall))
+            elif ex_type == "story_builder":
+                result.setdefault("clarity_score", by_key.get("coherence", fallback_overall))
+                result.setdefault("structure_score", by_key.get("narrative_structure", fallback_overall))
+                result.setdefault("fluency_score", by_key.get("engagement", fallback_overall))
+                result.setdefault("vocabulary_score", by_key.get("specificity", fallback_overall))
+                result.setdefault("grammar_score", by_key.get("coherence", fallback_overall))
+                result.setdefault("relevance_score", by_key.get("impact", fallback_overall))
+                result.setdefault("confidence_score", by_key.get("engagement", fallback_overall))
 
         normalized_improvements = []
         for item in result.get("improvements") or []:

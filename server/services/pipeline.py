@@ -35,6 +35,7 @@ class PipelineService:
             topic_title = topic.title if topic else "General Articulation Practice"
             topic_prompt = topic.prompt if topic else "Speak on a chosen topic."
             topic_category = topic.category if topic else "Spontaneous thinking"
+            topic_exercise_type = topic.exercise_type if topic else "timed_speaking"
 
             # 2. Librosa acoustic analysis
             acoustic_data = acoustic_service.analyze_audio(local_audio_path)
@@ -87,13 +88,16 @@ class PipelineService:
                 acoustic_metrics=acoustic_data,
                 transcription_metrics=transcription_data,
                 previous_evaluation=prev_eval_dict,
+                exercise_type=topic_exercise_type,
             )
 
             # 6. Persist SpeechEvaluation
             speech_eval = SpeechEvaluation(
                 session_id=session_id,
+                exercise_type=evaluation_result.get("exercise_type", topic_exercise_type),
                 overall_score=evaluation_result.get("overall_score", 75),
                 overall_message=evaluation_result.get("overall_message"),
+                dimension_scores=evaluation_result.get("dimension_scores", []),
                 clarity_score=evaluation_result.get("clarity_score", 75),
                 structure_score=evaluation_result.get("structure_score", 75),
                 fluency_score=evaluation_result.get("fluency_score", 75),
@@ -116,6 +120,7 @@ class PipelineService:
                 # AI Guidance
                 strengths=evaluation_result.get("strengths", []),
                 improvements=evaluation_result.get("improvements", []),
+                suggested_improvement=evaluation_result.get("suggested_improvement"),
                 transcript_analysis=evaluation_result.get("transcript_analysis", []),
                 suggested_framework=None,
                 framework_advice=None,
