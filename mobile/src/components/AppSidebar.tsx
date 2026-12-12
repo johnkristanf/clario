@@ -20,7 +20,6 @@ import {
   useWindowDimensions,
   Alert,
 } from 'react-native';
-import { Image as ExpoImage } from 'expo-image';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, usePathname } from 'expo-router';
 import {
@@ -28,14 +27,12 @@ import {
   X,
   Mic,
   LayoutDashboard,
-  User,
-  ChevronRight,
+  Settings,
   LogOut,
   LogIn,
 } from 'lucide-react-native';
 import { Colors, Fonts, Spacing, Typography, MinTouchTarget } from '@/constants/theme';
 import { useAuth } from '@/context/auth-context';
-import { getInitials } from '@/utils/format';
 
 interface SidebarContextValue {
   isOpen: boolean;
@@ -97,11 +94,17 @@ const NAV_ITEMS = [
     isActive: (path: string) => path === '/' || path === '/index',
     Icon: Mic,
   },
+  {
+    label: 'Settings',
+    href: '/(tabs)/settings' as const,
+    isActive: (path: string) => path === '/settings',
+    Icon: Settings,
+  },
 ];
 
 export function AppSidebar() {
   const { isOpen, closeSidebar } = useSidebar();
-  const { user, isAuthenticated, signOut } = useAuth();
+  const { isAuthenticated, signOut } = useAuth();
   const pathname = usePathname();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
@@ -109,16 +112,6 @@ export function AppSidebar() {
   const drawerWidth = Math.min(Math.round(width * 0.82), 308);
   const [modalVisible, setModalVisible] = useState(false);
   const [reduceMotion, setReduceMotion] = useState(false);
-  const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
-
-  const userName =
-    user?.user_metadata?.full_name || user?.user_metadata?.name || 'Clario Speaker';
-  const userEmail = user?.email ?? null;
-  const avatarUrl: string | null =
-    user?.user_metadata?.avatar_url || user?.user_metadata?.picture || null;
-  const avatarError = !!avatarUrl && failedAvatarUrl === avatarUrl;
-  const initials = getInitials(userName);
-  const profileActive = pathname === '/profile';
 
   const [slideAnim] = useState(() => new Animated.Value(-drawerWidth));
   const [backdropAnim] = useState(() => new Animated.Value(0));
@@ -175,9 +168,7 @@ export function AppSidebar() {
     }
   }, [isOpen, drawerWidth, reduceMotion, modalVisible, slideAnim, backdropAnim]);
 
-  const handleNavigate = (
-    href: (typeof NAV_ITEMS)[number]['href'] | '/(tabs)/profile'
-  ) => {
+  const handleNavigate = (href: (typeof NAV_ITEMS)[number]['href']) => {
     closeSidebar();
     router.navigate(href);
   };
@@ -285,52 +276,9 @@ export function AppSidebar() {
             })}
           </View>
 
-          {/* Bottom Profile & Auth Actions */}
+          {/* Bottom Auth Action */}
           <View style={styles.footer}>
             <View style={styles.footerDivider} />
-
-            <TouchableOpacity
-              style={[styles.profileRow, profileActive && styles.navItemActive]}
-              onPress={() => handleNavigate('/(tabs)/profile')}
-              activeOpacity={0.75}
-              accessibilityRole="button"
-              accessibilityLabel="Open profile"
-              accessibilityState={{ selected: profileActive }}
-            >
-              <View style={styles.avatarFrame}>
-                {avatarUrl && !avatarError ? (
-                  <ExpoImage
-                    source={{ uri: avatarUrl }}
-                    style={styles.avatarImage}
-                    contentFit="cover"
-                    transition={150}
-                    onError={() => setFailedAvatarUrl(avatarUrl)}
-                  />
-                ) : initials ? (
-                  <Text style={styles.avatarInitials}>{initials}</Text>
-                ) : (
-                  <User size={18} color={Colors.dark.text} />
-                )}
-              </View>
-
-              <View style={styles.profileInfo}>
-                <Text style={styles.profileName} numberOfLines={1}>
-                  {userName}
-                </Text>
-                <Text
-                  style={styles.profileEmail}
-                  numberOfLines={1}
-                  ellipsizeMode="middle"
-                >
-                  {userEmail ?? 'Guest session'}
-                </Text>
-              </View>
-
-              <ChevronRight
-                size={18}
-                color={profileActive ? Colors.dark.accent : Colors.dark.textSecondary}
-              />
-            </TouchableOpacity>
 
             {isAuthenticated ? (
               <TouchableOpacity
@@ -468,49 +416,6 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.dark.border,
     marginHorizontal: Spacing.one,
     marginBottom: Spacing.two,
-  },
-  profileRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.three,
-    minHeight: MinTouchTarget + 8,
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.two,
-    borderRadius: 14,
-  },
-  avatarFrame: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: Colors.dark.surfaceElevated,
-    borderWidth: 1,
-    borderColor: Colors.dark.borderLight,
-    alignItems: 'center',
-    justifyContent: 'center',
-    overflow: 'hidden',
-  },
-  avatarImage: {
-    width: '100%',
-    height: '100%',
-  },
-  avatarInitials: {
-    ...Typography.labelLarge,
-    color: Colors.dark.text,
-    fontSize: 13,
-    fontFamily: Fonts.sansBold,
-  },
-  profileInfo: {
-    flex: 1,
-    minWidth: 0,
-  },
-  profileName: {
-    ...Typography.labelLarge,
-    color: Colors.dark.text,
-  },
-  profileEmail: {
-    ...Typography.bodySmall,
-    color: Colors.dark.textSecondary,
-    marginTop: 1,
   },
   signOutRow: {
     flexDirection: 'row',

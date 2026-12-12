@@ -10,6 +10,7 @@ class Topic(Base, TimestampMixin):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     exercise_type: Mapped[str] = mapped_column(String(32), default="timed_speaking", index=True, nullable=False)
     category: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    field: Mapped[str | None] = mapped_column(String(64), index=True, nullable=True)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     prompt: Mapped[str] = mapped_column(Text, nullable=False)
     difficulty: Mapped[str] = mapped_column(String(32), default="Intermediate", index=True)

@@ -243,3 +243,43 @@ def test_curated_topics_thirty_per_category_difficulty():
         seed_topics(db)
         assert seed_topics(db) == 0
 
+
+@pytest.mark.asyncio
+async def test_storage_extracts_audio_from_mp4_upload(tmp_path):
+    from services.storage import storage_service, _get_ffmpeg_exe
+    import subprocess
+
+    ffmpeg_exe = _get_ffmpeg_exe()
+    if not ffmpeg_exe:
+        pytest.skip("ffmpeg not available")
+
+    sample_mp4 = tmp_path / "sample.mp4"
+    subprocess.run(
+        [
+            ffmpeg_exe,
+            "-y",
+            "-nostdin",
+            "-f", "lavfi",
+            "-i", "sine=frequency=440:duration=0.5",
+            "-f", "lavfi",
+            "-i", "color=c=black:s=160x120:d=0.5",
+            "-c:v", "mpeg4",
+            "-c:a", "aac",
+            "-shortest",
+            str(sample_mp4),
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        check=True,
+    )
+
+    with patch("services.storage.settings.UPLOAD_DIR", str(tmp_path)), \
+         patch("services.storage.settings.SUPABASE_URL", None):
+        public_url, local_path = await storage_service.save_audio_file(
+            sample_mp4.read_bytes(), "self_video.mp4"
+        )
+        assert public_url.startswith("/uploads/")
+        assert public_url.endswith(".m4a")
+        assert local_path.endswith(".m4a")
+
+

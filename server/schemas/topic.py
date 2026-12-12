@@ -5,6 +5,7 @@ from pydantic import BaseModel, ConfigDict
 class TopicBase(BaseModel):
     exercise_type: str = "timed_speaking"
     category: str
+    field: str | None = None
     title: str
     prompt: str
     difficulty: str = "Intermediate"
@@ -15,15 +16,6 @@ class TopicBase(BaseModel):
 
 class TopicCreate(TopicBase):
     pass
-
-
-class CustomTopicCreate(BaseModel):
-    user_id: str
-    exercise_type: str
-    title: str
-    prompt: str
-    category: str | None = None
-    difficulty: str = "Intermediate"
 
 
 class TopicResponse(TopicBase):
@@ -38,5 +30,6 @@ class GeneratePersonalizedTopicRequest(BaseModel):
     user_id: str
     exercise_type: str = "timed_speaking"
     preferred_category: str | None = None
+    preferred_field: str | None = None
     preferred_difficulty: str | None = None
     preferred_framework: str | None = None

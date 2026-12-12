@@ -1,5 +1,14 @@
 import { Colors } from '@/constants/theme';
-import { ExerciseType } from '@/types/topics';
+import { ExerciseType, TopicCategory } from '@/types/topics';
+
+export const DEFAULT_FIELDS: TopicCategory[] = [
+  { name: 'Technology', description: 'Software, AI, systems, digital tools, and engineering.' },
+  { name: 'Business & Work', description: 'Leadership, strategy, startups, economics, and workplace dynamics.' },
+  { name: 'Science & Health', description: 'Medicine, biology, physics, climate, and mental well-being.' },
+  { name: 'Society & Culture', description: 'Cities, ethics, media, policy, history, and human behavior.' },
+  { name: 'Everyday Life', description: 'Personal habits, relationships, routines, and daily decisions.' },
+  { name: 'Education', description: 'Learning, teaching, skill-building, and intellectual curiosity.' },
+];
 
 export interface ExerciseDefinition {
   id: ExerciseType;
@@ -11,8 +20,6 @@ export interface ExerciseDefinition {
   scoreTitle: string;
   contextLabel: string;
   defaultFramework: string;
-  customTitlePlaceholder: string;
-  customPromptPlaceholder: string;
   accentColor: string;
 }
 
@@ -27,8 +34,6 @@ export const EXERCISES: ExerciseDefinition[] = [
     scoreTitle: 'Overall Score',
     contextLabel: 'Category',
     defaultFramework: 'PREP Framework (Point, Reason, Example, Point)',
-    customTitlePlaceholder: '',
-    customPromptPlaceholder: '',
     accentColor: Colors.dark.accent,
   },
   {
@@ -41,8 +46,6 @@ export const EXERCISES: ExerciseDefinition[] = [
     scoreTitle: 'Speech Clarity Score',
     contextLabel: 'Target Audience',
     defaultFramework: 'Analogy Bridge (Familiar Concept, Bridge, New Concept)',
-    customTitlePlaceholder: 'e.g., How Blockchain Works',
-    customPromptPlaceholder: 'What complicated idea do you want to explain simply?',
     accentColor: Colors.dark.success,
   },
   {
@@ -55,8 +58,6 @@ export const EXERCISES: ExerciseDefinition[] = [
     scoreTitle: 'Introduction Score',
     contextLabel: 'Situation',
     defaultFramework: 'Introduction Arc (Hook, Who You Are, Value, Next Step)',
-    customTitlePlaceholder: 'e.g., Product Designer Coffee Chat',
-    customPromptPlaceholder: 'Describe the room or person you are introducing yourself to.',
     accentColor: Colors.dark.warning,
   },
   {
@@ -69,8 +70,6 @@ export const EXERCISES: ExerciseDefinition[] = [
     scoreTitle: 'Storytelling Score',
     contextLabel: 'Story Angle',
     defaultFramework: 'STAR Method (Situation, Task, Action, Result)',
-    customTitlePlaceholder: 'e.g., The Delayed Morning Train',
-    customPromptPlaceholder: 'Describe an ordinary moment you want to turn into a story.',
     accentColor: '#a78bfa',
   },
 ];

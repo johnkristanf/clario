@@ -12,6 +12,7 @@ from models.evaluation import SpeechEvaluation
 from services.evaluation import get_prompt
 from services.exercise_config import (
     EXERCISE_CATEGORIES,
+    EXERCISE_FIELDS,
     EXERCISE_META,
     EXERCISE_RUBRICS,
     normalize_exercise_type,
@@ -33,18 +34,21 @@ EXERCISE_FALLBACK_TOPICS: dict[str, list[dict]] = {
     "speech_enhancer": [
         {
             "category": "Non-technical friend",
+            "field": "Technology",
             "title": "How DNS Works",
             "prompt": "Explain how typing a website name takes you to the right server without using technical jargon.",
             "suggested_framework": EXERCISE_META["speech_enhancer"]["default_framework"],
         },
         {
             "category": "10-year-old",
+            "field": "Science & Health",
             "title": "Why Vaccines Train Immunity",
             "prompt": "Explain how a vaccine teaches the body to recognize a germ using a playful everyday comparison.",
             "suggested_framework": EXERCISE_META["speech_enhancer"]["default_framework"],
         },
         {
             "category": "Busy executive",
+            "field": "Business & Work",
             "title": "Latency vs Throughput",
             "prompt": "Explain the difference between speed of one request and total capacity, in plain business terms.",
             "suggested_framework": EXERCISE_META["speech_enhancer"]["default_framework"],
@@ -95,50 +99,58 @@ EXERCISE_FALLBACK_TOPICS: dict[str, list[dict]] = {
 FALLBACK_AI_TOPICS = [
     {
         "category": "Self-expression",
+        "field": "Everyday Life",
         "title": "Unlearning a Habit",
         "prompt": "Describe a mindset or habit you had to deliberately unlearn and what replaced it.",
         "suggested_framework": TOPIC_FRAMEWORKS["prep"],
     },
     {
         "category": "Critical thinking",
+        "field": "Technology",
         "title": "Convenience vs Craft",
-        "prompt": "Lead with your clear stance on when optimizing for speed quietly erodes work quality.",
+        "prompt": "Lead with your clear stance on when optimizing for speed in digital products quietly erodes craft.",
         "suggested_framework": TOPIC_FRAMEWORKS["bluf"],
     },
     {
         "category": "Problem-solving",
+        "field": "Business & Work",
         "title": "Reducing Meeting Fatigue",
         "prompt": "Frame the problem of meeting overload on a remote team and propose a policy to cut meeting time in half.",
         "suggested_framework": TOPIC_FRAMEWORKS["scqa"],
     },
     {
         "category": "Storytelling",
+        "field": "Education",
         "title": "The Unexpected Mentor",
         "prompt": "Share a moment when advice from an unexpected person changed how you approached a challenge.",
         "suggested_framework": TOPIC_FRAMEWORKS["star"],
     },
     {
         "category": "Professional communication",
+        "field": "Business & Work",
         "title": "Delivering Tough Tradeoffs",
         "prompt": "Present your recommendation for delaying a major feature to a skeptical executive stakeholder.",
         "suggested_framework": TOPIC_FRAMEWORKS["pyramid principle"],
     },
     {
         "category": "Argumentation",
+        "field": "Education",
         "title": "Depth vs Breadth",
         "prompt": "Argue whether early-career professionals benefit more from deep specialization or broad versatility.",
         "suggested_framework": TOPIC_FRAMEWORKS["prep"],
     },
     {
         "category": "General knowledge",
+        "field": "Society & Culture",
         "title": "Cities Built for People",
         "prompt": "State your top recommendation to make modern cities healthier and back it with three concrete pillars.",
         "suggested_framework": TOPIC_FRAMEWORKS["pyramid principle"],
     },
     {
         "category": "Spontaneous thinking",
+        "field": "Science & Health",
         "title": "One Skill for Everyone",
-        "prompt": "Open with your single pick for the communication skill every adult should practice weekly, then defend it.",
+        "prompt": "Open with your single pick for the daily habit every adult should practice weekly, then defend it.",
         "suggested_framework": TOPIC_FRAMEWORKS["bluf"],
     },
 ]
@@ -150,18 +162,27 @@ class TopicService:
         seed_topics(db)
 
     @staticmethod
+    def _resolve_field(field: str | None) -> str | None:
+        if not field or not field.strip():
+            return None
+        lookup = {f["name"].lower(): f["name"] for f in EXERCISE_FIELDS}
+        return lookup.get(field.strip().lower())
+
+    @staticmethod
     def get_daily_topic(
         user_id: str | None,
         db: Session,
         difficulty: str | None = None,
         exercise_type: str | None = None,
         category: str | None = None,
+        field: str | None = None,
     ) -> Topic:
         """
         Gets a daily topic avoiding repetitive prompts from user's recent history.
         """
         TopicService.seed_initial_topics(db)
         ex_type = normalize_exercise_type(exercise_type)
+        resolved_field = TopicService._resolve_field(field)
 
         # Find recent topic IDs practiced by user in past 10 sessions
         recent_topic_ids = []
@@ -174,30 +195,34 @@ class TopicService:
             ).all()
             recent_topic_ids = [tid for tid in recent_sessions if tid]
 
-        query = select(Topic).where(Topic.is_active == True, Topic.exercise_type == ex_type)
-        if difficulty:
-            query = query.where(Topic.difficulty == difficulty)
-        if category:
-            query = query.where(Topic.category == category)
+        def _pick(diff_val: str | None, cat_val: str | None, field_val: str | None) -> Topic | None:
+            q = select(Topic).where(Topic.is_active == True, Topic.exercise_type == ex_type)
+            if diff_val:
+                q = q.where(Topic.difficulty == diff_val)
+            if cat_val:
+                q = q.where(Topic.category == cat_val)
+            if field_val:
+                q = q.where(Topic.field == field_val)
+            if recent_topic_ids:
+                fresh = db.scalars(q.where(not_(Topic.id.in_(recent_topic_ids)))).all()
+                if fresh:
+                    return random.choice(fresh)
+            rows = db.scalars(q).all()
+            return random.choice(rows) if rows else None
 
-        # Exclude recent topic IDs if candidates remain
-        if recent_topic_ids:
-            fresh_query = query.where(not_(Topic.id.in_(recent_topic_ids)))
-            fresh_topics = db.scalars(fresh_query).all()
-            if fresh_topics:
-                return random.choice(fresh_topics)
-
-        # Fallback to any active topic matching filters
-        all_topics = db.scalars(query).all()
-        if all_topics:
-            return random.choice(all_topics)
-
-        # Relax category/difficulty within same exercise_type before creating fallback
-        relaxed = db.scalars(
-            select(Topic).where(Topic.is_active == True, Topic.exercise_type == ex_type)
-        ).all()
-        if relaxed:
-            return random.choice(relaxed)
+        # Exact match first, then graceful filter relaxation preserving field preference
+        candidates = [
+            (difficulty, category, resolved_field),
+            (None, category, resolved_field),
+            (difficulty, None, resolved_field),
+            (None, None, resolved_field),
+            (difficulty, category, None),
+            (None, None, None),
+        ]
+        for d_val, c_val, f_val in candidates:
+            picked = _pick(d_val, c_val, f_val)
+            if picked:
+                return picked
 
         # Create one if somehow none exists
         default = Topic(**CURATED_TOPICS[0])
@@ -268,42 +293,11 @@ class TopicService:
         return None
 
     @staticmethod
-    def create_custom_topic(
-        user_id: str,
-        db: Session,
-        exercise_type: str,
-        title: str,
-        prompt: str,
-        category: str | None = None,
-        difficulty: str = "Intermediate",
-    ) -> Topic:
-        ex_type = normalize_exercise_type(exercise_type)
-        meta = EXERCISE_META[ex_type]
-        default_cats = EXERCISE_CATEGORIES[ex_type]
-        resolved_cat = (category or "").strip() or default_cats[0]["name"]
-        resolved_diff = difficulty if difficulty in VALID_DIFFICULTIES else "Intermediate"
-
-        topic = Topic(
-            exercise_type=ex_type,
-            category=resolved_cat[:64],
-            title=title.strip()[:255] or meta["name"],
-            prompt=prompt.strip(),
-            difficulty=resolved_diff,
-            prep_time_seconds=meta["prep_time_seconds"],
-            speaking_time_seconds=meta["speaking_time_seconds"],
-            suggested_framework=meta["default_framework"],
-            is_active=False,
-        )
-        db.add(topic)
-        db.commit()
-        db.refresh(topic)
-        return topic
-
-    @staticmethod
     async def generate_ai_topic(
         user_id: str,
         db: Session,
         preferred_category: str | None = None,
+        preferred_field: str | None = None,
         preferred_difficulty: str | None = None,
         preferred_framework: str | None = None,
         exercise_type: str | None = None,
@@ -325,6 +319,9 @@ class TopicService:
             if preferred_category and preferred_category.strip()
             else None
         )
+        field_names = [f["name"] for f in EXERCISE_FIELDS]
+        field_lookup = {name.lower(): name for name in field_names}
+        resolved_field = TopicService._resolve_field(preferred_field)
         resolved_framework = TopicService._resolve_framework(preferred_framework)
         allowed_frameworks = (
             list(TOPIC_FRAMEWORKS.values())
@@ -356,6 +353,8 @@ class TopicService:
                     difficulty=difficulty,
                     preferred_category=resolved_category,
                     allowed_categories=category_names,
+                    preferred_field=resolved_field,
+                    allowed_fields=field_names,
                     preferred_framework=resolved_framework,
                     allowed_frameworks=allowed_frameworks,
                     recent_titles=recent_titles,
@@ -367,6 +366,7 @@ class TopicService:
             generated = TopicService._fallback_ai_topic(
                 exercise_type=ex_type,
                 category=resolved_category,
+                field=resolved_field,
                 framework=resolved_framework,
                 recent_titles=recent_titles,
             )
@@ -374,6 +374,10 @@ class TopicService:
         final_category = category_lookup.get(
             str(generated.get("category", "")).strip().lower(),
             resolved_category or random.choice(category_names),
+        )
+        final_field = field_lookup.get(
+            str(generated.get("field", "")).strip().lower(),
+            resolved_field,
         )
         title = str(generated.get("title") or "Fresh Perspective").strip()[:255]
         prompt = str(generated.get("prompt") or meta["objective"]).strip()
@@ -385,6 +389,7 @@ class TopicService:
         topic = Topic(
             exercise_type=ex_type,
             category=final_category[:64],
+            field=final_field[:64] if final_field else None,
             title=title,
             prompt=prompt,
             difficulty=difficulty,
@@ -404,6 +409,8 @@ class TopicService:
         difficulty: str,
         preferred_category: str | None,
         allowed_categories: list[str],
+        preferred_field: str | None,
+        allowed_fields: list[str],
         preferred_framework: str | None,
         allowed_frameworks: list[str],
         recent_titles: list[str],
@@ -418,6 +425,8 @@ class TopicService:
             .replace("{difficulty}", difficulty)
             .replace("{preferred_category}", preferred_category or "Any (choose the best fit)")
             .replace("{allowed_categories}", ", ".join(allowed_categories))
+            .replace("{preferred_field}", preferred_field or "Any (choose the best fit)")
+            .replace("{allowed_fields}", ", ".join(allowed_fields))
             .replace("{preferred_framework}", preferred_framework or "Any (choose the best fit)")
             .replace("{allowed_frameworks}", ", ".join(allowed_frameworks))
             .replace("{recent_topics}", ", ".join(recent_titles) if recent_titles else "None")
@@ -449,6 +458,7 @@ class TopicService:
     def _fallback_ai_topic(
         exercise_type: str,
         category: str | None,
+        field: str | None,
         framework: str | None,
         recent_titles: list[str],
     ) -> dict:
@@ -457,6 +467,10 @@ class TopicService:
             cat_matches = [t for t in candidates if t["category"] == category]
             if cat_matches:
                 candidates = cat_matches
+        if field:
+            field_matches = [t for t in candidates if t.get("field") == field]
+            if field_matches:
+                candidates = field_matches
         if framework:
             fw_matches = [t for t in candidates if t["suggested_framework"] == framework]
             if fw_matches:
@@ -464,6 +478,8 @@ class TopicService:
 
         fresh = [t for t in candidates if t["title"] not in recent_titles]
         picked = dict(random.choice(fresh or candidates))
+        if field:
+            picked["field"] = field
         if framework:
             picked["suggested_framework"] = framework
         return picked

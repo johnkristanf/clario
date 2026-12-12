@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   View,
   Text,
@@ -7,14 +7,20 @@ import {
   Alert,
   ActivityIndicator,
   ScrollView,
+  Linking,
+  Platform,
 } from 'react-native';
 import { useLocalSearchParams, router } from 'expo-router';
-import { Mic, Square, RotateCcw, ArrowRight } from 'lucide-react-native';
+import { CameraView, useCameraPermissions, useMicrophonePermissions } from 'expo-camera';
+import { Mic, Square, RotateCcw, ArrowRight, Video, VideoOff } from 'lucide-react-native';
 import { Colors, Fonts, Spacing, Typography, MinTouchTarget } from '@/constants/theme';
 import { audioService } from '@/services/audio';
 import { sessionsService, evaluationsService } from '@/services/api';
+import { setExerciseSelfVideo, supportsSelfVideo } from '@/services/exerciseSettings';
+import { deleteTempVideo, saveSessionVideo } from '@/services/selfVideo';
 import { getOrCreateUserId } from '@/services/supabase';
 import { AudioWaveform } from '@/components/AudioWaveform';
+import { SelfVideoPlayer } from '@/components/SelfVideoPlayer';
 import Svg, { Circle } from 'react-native-svg';
 import { CircularTimer } from '@/components/CircularTimer';
 import { getFrameworkReminder } from '@/constants/frameworkSteps';
@@ -27,9 +33,17 @@ const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
 type Stage = 'prep' | 'speaking' | 'review' | 'processing';
 
+function formatCountdown(seconds: number): string {
+  const m = Math.floor(seconds / 60);
+  const s = seconds % 60;
+  return `${m}:${s < 10 ? '0' : ''}${s}`;
+}
+
 export default function SessionScreen() {
   const params = useLocalSearchParams<{
     topicId: string;
+    exerciseType?: string;
+    selfVideo?: string;
     title: string;
     prompt: string;
     category: string;
@@ -39,15 +53,30 @@ export default function SessionScreen() {
     framework?: string;
   }>();
 
+  const rawExerciseType = Array.isArray(params.exerciseType)
+    ? params.exerciseType[0]
+    : params.exerciseType;
+  const rawSelfVideo = Array.isArray(params.selfVideo) ? params.selfVideo[0] : params.selfVideo;
+  const canUseSelfVideo = Platform.OS !== 'web' && supportsSelfVideo(rawExerciseType);
+
   const prepLimit = parseInt(params.prepSeconds || '30', 10);
   const speakingLimit = parseInt(params.speakingSeconds || '120', 10);
 
   const [stage, setStage] = useState<Stage>('prep');
+  const [selfVideoEnabled, setSelfVideoEnabled] = useState(
+    canUseSelfVideo && rawSelfVideo === '1'
+  );
+  const [cameraReady, setCameraReady] = useState(false);
+  const [awaitingCameraStart, setAwaitingCameraStart] = useState(false);
   const [prepTimeLeft, setPrepTimeLeft] = useState(prepLimit);
   const [speakingTimeLeft, setSpeakingTimeLeft] = useState(speakingLimit);
   const [meteringLevels, setMeteringLevels] = useState<number[]>([]);
   const [capturedMeteringLevels, setCapturedMeteringLevels] = useState<number[]>([]);
   const [recordedUri, setRecordedUri] = useState<string | null>(null);
+  const [recordedVideoUri, setRecordedVideoUri] = useState<string | null>(null);
+
+  const [cameraPermission, requestCameraPermission] = useCameraPermissions();
+  const [micPermission, requestMicPermission] = useMicrophonePermissions();
 
   // Playback state during review
   const [isPlayingReview, setIsPlayingReview] = useState(false);
@@ -58,15 +87,96 @@ export default function SessionScreen() {
   const [processStageMessage, setProcessStageMessage] = useState('Uploading recording...');
   const [processProgress, setProcessProgress] = useState(10);
 
-  const prepIntervalRef = useRef<any>(null);
-  const speakingIntervalRef = useRef<any>(null);
+  const prepIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const speakingIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const cameraRef = useRef<CameraView | null>(null);
+  const recordingPromiseRef = useRef<Promise<{ uri: string } | undefined> | null>(null);
+  const isVideoRecordingRef = useRef(false);
+  const videoStartTimeRef = useRef(0);
+  const isStartingRef = useRef(false);
+  const startSpeakingSessionRef = useRef<() => void>(() => {});
+  const finishSpeakingSessionRef = useRef<() => void>(() => {});
+  const retryPermissionsRef = useRef<() => void>(() => {});
 
   // Framework reminder steps & category-fit label (shown only during prep)
   const rawFramework = Array.isArray(params.framework) ? params.framework[0] : params.framework;
   const rawCategory = Array.isArray(params.category) ? params.category[0] : params.category;
   const frameworkReminder = getFrameworkReminder(rawFramework, rawCategory);
 
-  // Clean up audio on unmount
+  const hasVideoPermissions = Boolean(cameraPermission?.granted && micPermission?.granted);
+
+  const ensureVideoPermissions = useCallback(async (): Promise<boolean> => {
+    const camRes = cameraPermission?.granted
+      ? cameraPermission
+      : await requestCameraPermission();
+    const micRes = micPermission?.granted
+      ? micPermission
+      : await requestMicPermission();
+
+    if (camRes?.granted && micRes?.granted) {
+      return true;
+    }
+
+    const canAskAgain =
+      (camRes?.canAskAgain ?? true) && (micRes?.canAskAgain ?? true);
+
+    Alert.alert(
+      'Camera & Microphone Needed',
+      'Self-video requires camera and microphone access. You can open Settings or continue in audio-only mode.',
+      [
+        {
+          text: 'Use Audio Only',
+          style: 'cancel',
+          onPress: () => {
+            setSelfVideoEnabled(false);
+            setAwaitingCameraStart(false);
+            if (canUseSelfVideo) {
+              void setExerciseSelfVideo(rawExerciseType, false);
+            }
+          },
+        },
+        ...(canAskAgain
+          ? [
+              {
+                text: 'Try Again',
+                onPress: () => {
+                  retryPermissionsRef.current();
+                },
+              },
+            ]
+          : [
+              {
+                text: 'Open Settings',
+                onPress: () => {
+                  void Linking.openSettings();
+                },
+              },
+            ]),
+      ]
+    );
+    return false;
+  }, [
+    cameraPermission,
+    micPermission,
+    requestCameraPermission,
+    requestMicPermission,
+    canUseSelfVideo,
+    rawExerciseType,
+  ]);
+
+  useEffect(() => {
+    retryPermissionsRef.current = () => {
+      void ensureVideoPermissions();
+    };
+  }, [ensureVideoPermissions]);
+
+  useEffect(() => {
+    if (canUseSelfVideo && selfVideoEnabled && !hasVideoPermissions) {
+      void ensureVideoPermissions();
+    }
+  }, [canUseSelfVideo, selfVideoEnabled, hasVideoPermissions, ensureVideoPermissions]);
+
+  // Clean up audio & timers on unmount
   useEffect(() => {
     return () => {
       if (prepIntervalRef.current) clearInterval(prepIntervalRef.current);
@@ -76,15 +186,30 @@ export default function SessionScreen() {
     };
   }, []);
 
+  // Clean up active camera recording if screen unmounts
+  useEffect(() => {
+    const camera = cameraRef.current;
+    return () => {
+      if (isVideoRecordingRef.current) {
+        isVideoRecordingRef.current = false;
+        camera?.stopRecording();
+      }
+    };
+  }, [cameraReady]);
+
   // 1. Preparation Countdown
-  const startSpeakingSessionRef = useRef<() => void>(() => {});
 
   useEffect(() => {
     if (stage === 'prep') {
+      if (prepLimit <= 0) {
+        startSpeakingSessionRef.current();
+        return;
+      }
+
       prepIntervalRef.current = setInterval(() => {
         setPrepTimeLeft((prev) => {
           if (prev <= 1) {
-            clearInterval(prepIntervalRef.current);
+            if (prepIntervalRef.current) clearInterval(prepIntervalRef.current);
             startSpeakingSessionRef.current();
             return 0;
           }
@@ -96,14 +221,42 @@ export default function SessionScreen() {
         if (prepIntervalRef.current) clearInterval(prepIntervalRef.current);
       };
     }
-  }, [stage]);
+  }, [stage, prepLimit]);
+
+  const startSpeakingCountdown = useCallback(() => {
+    if (speakingIntervalRef.current) clearInterval(speakingIntervalRef.current);
+    speakingIntervalRef.current = setInterval(() => {
+      setSpeakingTimeLeft((prev) => {
+        if (prev <= 1) {
+          if (speakingIntervalRef.current) clearInterval(speakingIntervalRef.current);
+          finishSpeakingSessionRef.current();
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+  }, []);
+
+  const beginVideoCapture = useCallback(() => {
+    if (!cameraRef.current || isVideoRecordingRef.current) return;
+    isVideoRecordingRef.current = true;
+    videoStartTimeRef.current = Date.now();
+    setAwaitingCameraStart(false);
+
+    recordingPromiseRef.current = cameraRef.current.recordAsync({
+      maxDuration: speakingLimit,
+    });
+    startSpeakingCountdown();
+  }, [speakingLimit, startSpeakingCountdown]);
+
+  useEffect(() => {
+    if (stage === 'speaking' && awaitingCameraStart && cameraReady && cameraRef.current) {
+      beginVideoCapture();
+    }
+  }, [stage, awaitingCameraStart, cameraReady, beginVideoCapture]);
 
   // Transition from Prep to Speaking
-  const finishSpeakingSessionRef = useRef<() => void>(() => {});
-
-  const startSpeakingSession = async () => {
-    if (prepIntervalRef.current) clearInterval(prepIntervalRef.current);
-
+  const startAudioOnlySpeaking = async () => {
     const hasPermission = await audioService.requestPermissions();
     if (!hasPermission) {
       Alert.alert(
@@ -121,18 +274,7 @@ export default function SessionScreen() {
       await audioService.startRecording((state) => {
         setMeteringLevels(state.meteringLevels);
       });
-
-      // 2-minute timer
-      speakingIntervalRef.current = setInterval(() => {
-        setSpeakingTimeLeft((prev) => {
-          if (prev <= 1) {
-            clearInterval(speakingIntervalRef.current);
-            finishSpeakingSessionRef.current();
-            return 0;
-          }
-          return prev - 1;
-        });
-      }, 1000);
+      startSpeakingCountdown();
     } catch (err) {
       console.error('Failed to start recording:', err);
       Alert.alert('Recording Error', 'Unable to initialize microphone. Please check settings.');
@@ -140,14 +282,78 @@ export default function SessionScreen() {
     }
   };
 
+  const startSpeakingSession = async () => {
+    if (isStartingRef.current) return;
+    isStartingRef.current = true;
+    if (prepIntervalRef.current) clearInterval(prepIntervalRef.current);
+
+    try {
+      if (canUseSelfVideo && selfVideoEnabled) {
+        const granted = await ensureVideoPermissions();
+        if (!granted) {
+          // User can switch to audio-only via the alert or toggle during prep.
+          return;
+        }
+
+        setStage('speaking');
+        setSpeakingTimeLeft(speakingLimit);
+        setRecordedUri(null);
+        setRecordedVideoUri(null);
+
+        if (cameraReady && cameraRef.current) {
+          beginVideoCapture();
+        } else {
+          setAwaitingCameraStart(true);
+        }
+        return;
+      }
+
+      await startAudioOnlySpeaking();
+    } finally {
+      isStartingRef.current = false;
+    }
+  };
+
   // Finish speaking early or on timer end
   const finishSpeakingSession = async () => {
     if (speakingIntervalRef.current) clearInterval(speakingIntervalRef.current);
+    setAwaitingCameraStart(false);
+
+    if (isVideoRecordingRef.current) {
+      isVideoRecordingRef.current = false;
+      try {
+        cameraRef.current?.stopRecording();
+        const result = await recordingPromiseRef.current;
+        recordingPromiseRef.current = null;
+
+        if (result?.uri) {
+          const elapsed =
+            videoStartTimeRef.current > 0
+              ? Math.round((Date.now() - videoStartTimeRef.current) / 1000)
+              : speakingLimit - speakingTimeLeft;
+          setRecordedVideoUri(result.uri);
+          setRecordedUri(null);
+          setReviewDurationSec(Math.max(elapsed, 1));
+          setReviewPositionSec(0);
+          setIsPlayingReview(false);
+          setStage('review');
+        } else {
+          Alert.alert('Error', 'No video recording captured. Try again.');
+          router.back();
+        }
+      } catch (err) {
+        console.error('Error stopping video recording:', err);
+        Alert.alert('Error', 'Failed to save video recording.');
+        router.back();
+      }
+      return;
+    }
 
     try {
       const uri = await audioService.stopRecording();
       if (uri) {
         setRecordedUri(uri);
+        setRecordedVideoUri(null);
         setCapturedMeteringLevels(meteringLevels.slice(-28));
         const actualDur = Math.round(audioService.getRecordedDuration());
         const fallbackDur = speakingLimit - speakingTimeLeft;
@@ -164,6 +370,21 @@ export default function SessionScreen() {
       console.error('Error stopping recording:', err);
       Alert.alert('Error', 'Failed to save recording.');
       router.back();
+    }
+  };
+
+  const handleToggleSelfVideoInPrep = async () => {
+    if (!canUseSelfVideo || stage !== 'prep') return;
+    if (selfVideoEnabled) {
+      setSelfVideoEnabled(false);
+      setCameraReady(false);
+      void setExerciseSelfVideo(rawExerciseType, false);
+      return;
+    }
+    const granted = await ensureVideoPermissions();
+    if (granted) {
+      setSelfVideoEnabled(true);
+      void setExerciseSelfVideo(rawExerciseType, true);
     }
   };
 
@@ -209,15 +430,19 @@ export default function SessionScreen() {
   // Re-record
   const handleReRecord = async () => {
     audioService.stopSound();
+    deleteTempVideo(recordedVideoUri);
     setIsPlayingReview(false);
     setRecordedUri(null);
+    setRecordedVideoUri(null);
+    setCameraReady(false);
     setPrepTimeLeft(prepLimit);
     setStage('prep');
   };
 
   // Submit recording for AI evaluation
   const handleSubmitEvaluation = async () => {
-    if (!recordedUri) return;
+    const uploadUri = recordedVideoUri || recordedUri;
+    if (!uploadUri) return;
     audioService.stopSound();
     setStage('processing');
 
@@ -228,8 +453,17 @@ export default function SessionScreen() {
       setProcessStageMessage('Uploading speech recording...');
       setProcessProgress(20);
 
-      const uploadRes = await sessionsService.uploadSpeechSession(recordedUri, userId, topicId);
+      const uploadRes = await sessionsService.uploadSpeechSession(uploadUri, userId, topicId);
       const sessionId = uploadRes.session_id;
+
+      if (recordedVideoUri) {
+        try {
+          await saveSessionVideo(sessionId, recordedVideoUri);
+          setRecordedVideoUri(null);
+        } catch (saveErr) {
+          console.warn('Failed to store local self-video:', saveErr);
+        }
+      }
 
       // Poll asynchronous evaluation status
       await evaluationsService.pollEvaluationStatus(sessionId, (status) => {
@@ -263,6 +497,12 @@ export default function SessionScreen() {
     }
   };
 
+  const showLiveCamera =
+    canUseSelfVideo &&
+    selfVideoEnabled &&
+    hasVideoPermissions &&
+    (stage === 'prep' || stage === 'speaking');
+
   return (
     <View style={styles.container}>
       <ScrollView
@@ -289,42 +529,122 @@ export default function SessionScreen() {
           </View>
         )}
 
+        {/* STAGE 1 PREP: Framework reminder card */}
+        {stage === 'prep' && (
+          <View style={styles.reminderCard}>
+            <View style={styles.reminderHeader}>
+              <Text style={styles.reminderEyebrow}>Framework Guide:</Text>
+              <Text style={styles.reminderFrameworkName}>{frameworkReminder.name}</Text>
+              <Text style={styles.reminderTitle}>{frameworkReminder.headline}</Text>
+            </View>
+            {frameworkReminder.steps.map((step, idx) => (
+              <View key={idx} style={styles.reminderRow}>
+                <View style={styles.reminderBullet}>
+                  <Text style={styles.reminderBulletText}>{idx + 1}</Text>
+                </View>
+                <View style={styles.reminderTextCol}>
+                  <Text style={styles.reminderLabel}>{step.label}</Text>
+                  <Text style={styles.reminderQuestion}>{step.question}</Text>
+                </View>
+              </View>
+            ))}
+          </View>
+        )}
+
+        {/* Shared Front-Camera Preview (mounted across Prep -> Speaking to avoid flicker) */}
+        {showLiveCamera && (
+          <View style={styles.cameraStageWrap}>
+            <View
+              style={[
+                styles.cameraFrame,
+                stage === 'speaking' && styles.cameraFrameRecording,
+              ]}
+            >
+              <CameraView
+                ref={cameraRef}
+                style={StyleSheet.absoluteFill}
+                facing="front"
+                mode="video"
+                mirror
+                onCameraReady={() => setCameraReady(true)}
+              />
+
+              <View style={styles.cameraOverlayTop}>
+                <View
+                  style={[
+                    styles.cameraStatusPill,
+                    stage === 'speaking' && styles.cameraStatusPillRec,
+                  ]}
+                >
+                  {stage === 'speaking' && <View style={styles.pulsingDot} />}
+                  <Text style={styles.cameraStatusText}>
+                    {stage === 'speaking'
+                      ? awaitingCameraStart
+                        ? 'STARTING...'
+                        : `REC · ${formatCountdown(speakingTimeLeft)}`
+                      : `PREP · ${formatCountdown(prepTimeLeft)}`}
+                  </Text>
+                </View>
+
+                {stage === 'prep' && (
+                  <TouchableOpacity
+                    style={styles.cameraTogglePill}
+                    activeOpacity={0.8}
+                    onPress={handleToggleSelfVideoInPrep}
+                    accessibilityRole="button"
+                    accessibilityLabel="Switch to audio-only mode"
+                  >
+                    <VideoOff size={14} color={Colors.dark.text} />
+                    <Text style={styles.cameraTogglePillText}>Audio only</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+
+              {!cameraReady && (
+                <View style={styles.cameraLoadingOverlay}>
+                  <ActivityIndicator size="small" color={Colors.dark.text} />
+                  <Text style={styles.cameraLoadingText}>Starting camera...</Text>
+                </View>
+              )}
+            </View>
+          </View>
+        )}
+
         {/* STAGE 1: PREPARATION COUNTDOWN */}
         {stage === 'prep' && (
           <View style={styles.stageContainer}>
-            {/* Framework reminder card — shown only during prep */}
-            <View style={styles.reminderCard}>
-              <View style={styles.reminderHeader}>
-                <Text style={styles.reminderEyebrow}>Framework Guide:</Text>
-                <Text style={styles.reminderFrameworkName}>{frameworkReminder.name}</Text>
-                <Text style={styles.reminderTitle}>{frameworkReminder.headline}</Text>
-              </View>
-              {frameworkReminder.steps.map((step, idx) => (
-                <View key={idx} style={styles.reminderRow}>
-                  <View style={styles.reminderBullet}>
-                    <Text style={styles.reminderBulletText}>{idx + 1}</Text>
-                  </View>
-                  <View style={styles.reminderTextCol}>
-                    <Text style={styles.reminderLabel}>{step.label}</Text>
-                    <Text style={styles.reminderQuestion}>{step.question}</Text>
-                  </View>
-                </View>
-              ))}
-            </View>
-
-            {/* Circular countdown ring */}
-            <CircularTimer
-              phase="prep"
-              remainingSec={prepTimeLeft}
-              totalSec={prepLimit}
-            />
+            {!showLiveCamera && (
+              <>
+                <CircularTimer
+                  phase="prep"
+                  remainingSec={prepTimeLeft}
+                  totalSec={prepLimit}
+                />
+                {canUseSelfVideo && (
+                  <TouchableOpacity
+                    style={styles.prepVideoEnableBtn}
+                    activeOpacity={0.8}
+                    onPress={handleToggleSelfVideoInPrep}
+                    accessibilityRole="button"
+                    accessibilityLabel="Turn on self-video recording"
+                  >
+                    <Video size={16} color={Colors.dark.accent} />
+                    <Text style={styles.prepVideoEnableText}>Turn on self-video</Text>
+                  </TouchableOpacity>
+                )}
+              </>
+            )}
 
             <TouchableOpacity
               style={styles.primaryActionButton}
               activeOpacity={0.8}
               onPress={startSpeakingSession}
             >
-              <Mic size={20} color={Colors.dark.background} />
+              {selfVideoEnabled ? (
+                <Video size={20} color={Colors.dark.background} />
+              ) : (
+                <Mic size={20} color={Colors.dark.background} />
+              )}
               <Text style={styles.primaryActionText}>Start Speaking Now</Text>
             </TouchableOpacity>
           </View>
@@ -333,23 +653,27 @@ export default function SessionScreen() {
         {/* STAGE 2: LIVE SPEAKING SESSION */}
         {stage === 'speaking' && (
           <View style={styles.stageContainer}>
-            <View style={styles.recordingBanner}>
-              <View style={styles.pulsingDot} />
-              <Text style={styles.recordingBannerText}>RECORDING ACTIVE</Text>
-            </View>
+            {!showLiveCamera && (
+              <>
+                <View style={styles.recordingBanner}>
+                  <View style={styles.pulsingDot} />
+                  <Text style={styles.recordingBannerText}>RECORDING ACTIVE</Text>
+                </View>
 
-            {/* Circular ring with waveform + timer inside */}
-            <CircularTimer
-              phase="speaking"
-              remainingSec={speakingTimeLeft}
-              totalSec={speakingLimit}
-              meteringLevels={meteringLevels}
-            />
+                <CircularTimer
+                  phase="speaking"
+                  remainingSec={speakingTimeLeft}
+                  totalSec={speakingLimit}
+                  meteringLevels={meteringLevels}
+                />
+              </>
+            )}
 
             <TouchableOpacity
               style={[styles.primaryActionButton, styles.stopButton]}
               activeOpacity={0.8}
               onPress={finishSpeakingSession}
+              disabled={awaitingCameraStart}
             >
               <Square size={18} color="#ffffff" fill="#ffffff" />
               <Text style={[styles.primaryActionText, { color: '#ffffff' }]}>Finish Early</Text>
@@ -362,53 +686,62 @@ export default function SessionScreen() {
           <View style={styles.stageContainer}>
             <Text style={styles.reviewTitle}>Recording Captured</Text>
             <Text style={styles.reviewSubtitle}>
-              Listen back or submit for comprehensive 7-dimension speech evaluation.
+              {recordedVideoUri
+                ? 'Review your video or submit speech for 7-dimension AI evaluation.'
+                : 'Listen back or submit for comprehensive 7-dimension speech evaluation.'}
             </Text>
 
-            {/* Duration ring with AudioWaveform centred inside */}
-            <View style={styles.reviewRingWrapper}>
-              <Svg width={RING_SIZE} height={RING_SIZE}>
-                {/* Track */}
-                <Circle
-                  cx={RING_SIZE / 2}
-                  cy={RING_SIZE / 2}
-                  r={RING_RADIUS}
-                  stroke={Colors.dark.surfaceHighlight}
-                  strokeWidth={RING_STROKE}
-                  fill="none"
-                />
-                {/* Progress arc — follows playback position */}
-                <Circle
-                  cx={RING_SIZE / 2}
-                  cy={RING_SIZE / 2}
-                  r={RING_RADIUS}
-                  stroke={Colors.dark.success}
-                  strokeWidth={RING_STROKE}
-                  fill="none"
-                  strokeDasharray={`${RING_CIRCUMFERENCE} ${RING_CIRCUMFERENCE}`}
-                  strokeDashoffset={
-                    reviewDurationSec > 0
-                      ? RING_CIRCUMFERENCE * (1 - reviewPositionSec / reviewDurationSec)
-                      : RING_CIRCUMFERENCE
-                  }
-                  strokeLinecap="round"
-                  rotation="-90"
-                  origin={`${RING_SIZE / 2}, ${RING_SIZE / 2}`}
-                />
-              </Svg>
+            {recordedVideoUri ? (
+              <SelfVideoPlayer
+                uri={recordedVideoUri}
+                totalDurationSec={reviewDurationSec}
+              />
+            ) : (
+              /* Duration ring with AudioWaveform centred inside */
+              <View style={styles.reviewRingWrapper}>
+                <Svg width={RING_SIZE} height={RING_SIZE}>
+                  {/* Track */}
+                  <Circle
+                    cx={RING_SIZE / 2}
+                    cy={RING_SIZE / 2}
+                    r={RING_RADIUS}
+                    stroke={Colors.dark.surfaceHighlight}
+                    strokeWidth={RING_STROKE}
+                    fill="none"
+                  />
+                  {/* Progress arc — follows playback position */}
+                  <Circle
+                    cx={RING_SIZE / 2}
+                    cy={RING_SIZE / 2}
+                    r={RING_RADIUS}
+                    stroke={Colors.dark.success}
+                    strokeWidth={RING_STROKE}
+                    fill="none"
+                    strokeDasharray={`${RING_CIRCUMFERENCE} ${RING_CIRCUMFERENCE}`}
+                    strokeDashoffset={
+                      reviewDurationSec > 0
+                        ? RING_CIRCUMFERENCE * (1 - reviewPositionSec / reviewDurationSec)
+                        : RING_CIRCUMFERENCE
+                    }
+                    strokeLinecap="round"
+                    rotation="-90"
+                    origin={`${RING_SIZE / 2}, ${RING_SIZE / 2}`}
+                  />
+                </Svg>
 
-              {/* Waveform + play/pause centred inside the ring */}
-              <View style={styles.reviewRingInner}>
-                <AudioWaveform
-                  currentPositionSec={reviewPositionSec}
-                  totalDurationSec={reviewDurationSec}
-                  isPlaying={isPlayingReview}
-                  onSeek={handleReviewSeek}
-                  onTogglePlay={togglePlayReview}
-                  waveformData={capturedMeteringLevels.length > 0 ? capturedMeteringLevels : undefined}
-                />
+                {/* Waveform + play/pause centred inside the ring */}
+                <View style={styles.reviewRingInner}>
+                  <AudioWaveform
+                    currentPositionSec={reviewPositionSec}
+                    totalDurationSec={reviewDurationSec}
+                    isPlaying={isPlayingReview}
+                    onSeek={handleReviewSeek}
+                    onTogglePlay={togglePlayReview}
+                    waveformData={capturedMeteringLevels.length > 0 ? capturedMeteringLevels : undefined}
+                  />
+                </View>
               </View>
-            </View>
+            )}
 
             <View style={styles.reviewActionsRow}>
               <TouchableOpacity style={styles.secondaryButton} onPress={handleReRecord}>
@@ -790,5 +1123,103 @@ const styles = StyleSheet.create({
     ...Typography.labelSmall,
     color: Colors.dark.textMuted,
     fontSize: 11,
+  },
+  cameraStageWrap: {
+    alignItems: 'center',
+    marginBottom: Spacing.three,
+  },
+  cameraFrame: {
+    width: '100%',
+    maxWidth: 340,
+    aspectRatio: 3 / 4,
+    borderRadius: 20,
+    overflow: 'hidden',
+    backgroundColor: '#000000',
+    borderWidth: 1.5,
+    borderColor: Colors.dark.borderLight,
+    position: 'relative',
+  },
+  cameraFrameRecording: {
+    borderColor: 'rgba(239, 68, 68, 0.65)',
+  },
+  cameraOverlayTop: {
+    position: 'absolute',
+    top: Spacing.three,
+    left: Spacing.three,
+    right: Spacing.three,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.two,
+  },
+  cameraStatusPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: Spacing.three,
+    minHeight: 36,
+    borderRadius: 999,
+    backgroundColor: 'rgba(2, 6, 23, 0.72)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.16)',
+  },
+  cameraStatusPillRec: {
+    backgroundColor: 'rgba(127, 29, 29, 0.84)',
+    borderColor: 'rgba(239, 68, 68, 0.5)',
+  },
+  cameraStatusText: {
+    ...Typography.labelSmall,
+    color: Colors.dark.text,
+    fontFamily: Fonts.sansBold,
+    fontVariant: ['tabular-nums'],
+    letterSpacing: 0.4,
+  },
+  cameraTogglePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: Spacing.three,
+    minHeight: 40,
+    borderRadius: 999,
+    backgroundColor: 'rgba(2, 6, 23, 0.72)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.16)',
+  },
+  cameraTogglePillText: {
+    ...Typography.bodySmall,
+    color: Colors.dark.text,
+    fontFamily: Fonts.sansSemiBold,
+  },
+  cameraLoadingOverlay: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: 'rgba(2, 6, 23, 0.78)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.two,
+  },
+  cameraLoadingText: {
+    ...Typography.bodySmall,
+    color: Colors.dark.textSecondary,
+  },
+  prepVideoEnableBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    minHeight: MinTouchTarget,
+    paddingHorizontal: Spacing.four,
+    borderRadius: 12,
+    backgroundColor: Colors.dark.surface,
+    borderWidth: 1,
+    borderColor: Colors.dark.border,
+    marginBottom: Spacing.three,
+  },
+  prepVideoEnableText: {
+    ...Typography.labelLarge,
+    color: Colors.dark.accent,
   },
 });

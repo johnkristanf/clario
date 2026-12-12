@@ -1,9 +1,10 @@
 """Database seeding data and utilities."""
 
+from collections import defaultdict
 import json
 import logging
 from pathlib import Path
-from sqlalchemy import func, select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from models.topic import Topic
@@ -23,22 +24,35 @@ CURATED_TOPICS: list[dict] = _load_topics()
 
 
 def seed_topics(db: Session) -> int:
-    """Seeds any curated topics from topics.json missing from the DB. Returns count inserted."""
-    existing_keys = set(
-        db.execute(select(Topic.exercise_type, Topic.title)).all()
-    )
+    """Seeds any curated topics from topics.json missing from the DB and backfills field. Returns count inserted."""
+    existing_rows = db.execute(
+        select(Topic.id, Topic.exercise_type, Topic.title, Topic.field)
+    ).all()
+    existing_map = {(row.exercise_type, row.title): (row.id, row.field) for row in existing_rows}
+
     to_insert = []
+    backfill_by_field: dict[str, list[int]] = defaultdict(list)
     for item in CURATED_TOPICS:
         ex_type = item.get("exercise_type", "timed_speaking")
         key = (ex_type, item["title"])
-        if key not in existing_keys:
-            existing_keys.add(key)
+        if key not in existing_map:
+            existing_map[key] = (-1, item.get("field"))
             payload = {k: v for k, v in item.items() if k != "exercise_type"}
             to_insert.append(Topic(exercise_type=ex_type, **payload))
-    if to_insert:
-        db.add_all(to_insert)
+        else:
+            row_id, current_field = existing_map[key]
+            target_field = item.get("field")
+            if row_id > 0 and current_field is None and target_field:
+                backfill_by_field[target_field].append(row_id)
+
+    if to_insert or backfill_by_field:
+        if to_insert:
+            db.add_all(to_insert)
+        for field_name, ids in backfill_by_field.items():
+            db.execute(update(Topic).where(Topic.id.in_(ids)).values(field=field_name))
         db.commit()
-        logger.info(f"Seeded {len(to_insert)} curated topics.")
+        if to_insert:
+            logger.info(f"Seeded {len(to_insert)} curated topics.")
     return len(to_insert)
 
 

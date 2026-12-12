@@ -6,6 +6,7 @@ import {
   ScrollView,
   TouchableOpacity,
   ActivityIndicator,
+  Alert,
 } from 'react-native';
 import { useLocalSearchParams, router } from 'expo-router';
 import { Sparkles, Activity, MessageSquare, TrendingUp } from 'lucide-react-native';
@@ -14,7 +15,9 @@ import { Colors, Fonts, Spacing, Typography, MinTouchTarget } from '@/constants/
 import { API_BASE, sessionsService } from '@/services/api';
 import { PracticeSession, SpeechEvaluation } from '@/types';
 import { audioService } from '@/services/audio';
+import { deleteSessionVideo, getSessionVideoUri } from '@/services/selfVideo';
 import { AudioWaveform } from '@/components/AudioWaveform';
+import { SelfVideoPlayer, SelfVideoPlayerHandle } from '@/components/SelfVideoPlayer';
 import { SynchronizedTranscript } from '@/components/SynchronizedTranscript';
 import { DimensionScoreCard } from '@/components/DimensionScoreCard';
 import { FeedbackCard } from '@/components/FeedbackCard';
@@ -25,19 +28,25 @@ export default function EvaluationScreen() {
   const [evaluation, setEvaluation] = useState<SpeechEvaluation | null>(null);
   const [loading, setLoading] = useState(true);
 
-  // Audio Playback State
+  // Audio / Local Self-Video Playback State
+  const [localVideoUri, setLocalVideoUri] = useState<string | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [audioPositionSec, setAudioPositionSec] = useState(0);
   const [audioDurationSec, setAudioDurationSec] = useState(1);
   const segmentStopAtSecRef = useRef<number | null>(null);
+  const videoPlayerRef = useRef<SelfVideoPlayerHandle | null>(null);
 
   useEffect(() => {
     async function loadData() {
       if (!sessionId) return;
       try {
         setLoading(true);
-        const data = await sessionsService.getSessionDetails(sessionId);
+        const [data, videoUri] = await Promise.all([
+          sessionsService.getSessionDetails(sessionId),
+          getSessionVideoUri(sessionId),
+        ]);
         setSession(data);
+        setLocalVideoUri(videoUri);
         if (data.evaluation) {
           setEvaluation(data.evaluation);
           setAudioDurationSec(Math.max(data.duration_seconds || 1, 1));
@@ -126,6 +135,12 @@ export default function EvaluationScreen() {
   };
 
   const handleJumpToTime = async (timestampSec: number, endSec?: number | null) => {
+    if (localVideoUri && videoPlayerRef.current) {
+      setAudioPositionSec(timestampSec);
+      videoPlayerRef.current.seekAndPlay(timestampSec, endSec);
+      return;
+    }
+
     if (!session?.audio_url) return;
     const stopAt = endSec != null && endSec > timestampSec ? endSec : null;
     segmentStopAtSecRef.current = null;
@@ -143,6 +158,28 @@ export default function EvaluationScreen() {
       segmentStopAtSecRef.current = stopAt;
       await startPlayback(timestampSec);
     }
+  };
+
+  const handleDeleteLocalVideo = () => {
+    if (!sessionId) return;
+    Alert.alert(
+      'Delete Local Video?',
+      'Removes the self-video from this device. Your audio playback and AI evaluation remain available.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            videoPlayerRef.current?.pause();
+            await deleteSessionVideo(sessionId);
+            setLocalVideoUri(null);
+            setIsPlaying(false);
+            setAudioPositionSec(0);
+          },
+        },
+      ]
+    );
   };
 
   if (loading) {
@@ -246,18 +283,28 @@ export default function EvaluationScreen() {
           </View>
         )}
 
-        {/* SECTION E: Audio Playback & Synchronized Transcript */}
+        {/* SECTION E: Audio / Self-Video Playback & Synchronized Transcript */}
         <View style={styles.sectionContainer}>
           <Text style={styles.sectionTitle}>Recording Playback & Transcript</Text>
 
-          {/* Interactive Audio Waveform Scrubber */}
-          <AudioWaveform
-            currentPositionSec={audioPositionSec}
-            totalDurationSec={audioDurationSec}
-            isPlaying={isPlaying}
-            onSeek={handleSeek}
-            onTogglePlay={togglePlayback}
-          />
+          {localVideoUri ? (
+            <SelfVideoPlayer
+              ref={videoPlayerRef}
+              uri={localVideoUri}
+              totalDurationSec={audioDurationSec}
+              onPositionChange={setAudioPositionSec}
+              onPlayingChange={setIsPlaying}
+              onDelete={handleDeleteLocalVideo}
+            />
+          ) : (
+            <AudioWaveform
+              currentPositionSec={audioPositionSec}
+              totalDurationSec={audioDurationSec}
+              isPlaying={isPlaying}
+              onSeek={handleSeek}
+              onTogglePlay={togglePlayback}
+            />
+          )}
 
           {/* Synchronized Transcript with word highlighting & click-to-seek */}
           <SynchronizedTranscript

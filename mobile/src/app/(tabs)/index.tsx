@@ -17,6 +17,7 @@ import {
   Users,
   BookOpen,
   Clock,
+  Video,
 } from 'lucide-react-native';
 import {
   Colors,
@@ -29,6 +30,15 @@ import {
 import { EXERCISES, getExerciseMeta } from '@/constants/exercises';
 import { SidebarMenuButton } from '@/components/AppSidebar';
 import { sessionsService } from '@/services/api';
+import {
+  ExerciseTimingsMap,
+  SelfVideoSettingsMap,
+  getDefaultExerciseTimings,
+  getDefaultSelfVideoSettings,
+  getExerciseTimings,
+  getSelfVideoSettings,
+  supportsSelfVideo,
+} from '@/services/exerciseSettings';
 import { ExerciseType, UserHistory } from '@/types';
 import { getOrCreateUserId } from '@/services/supabase';
 import { formatCategory, formatDuration, getScoreColor } from '@/utils/format';
@@ -49,6 +59,10 @@ function renderExerciseIcon(id: ExerciseType, color: string) {
 
 export default function ExercisesHubScreen() {
   const [history, setHistory] = useState<UserHistory | null>(null);
+  const [timings, setTimings] = useState<ExerciseTimingsMap>(() => getDefaultExerciseTimings());
+  const [selfVideoSettings, setSelfVideoSettings] = useState<SelfVideoSettingsMap>(() =>
+    getDefaultSelfVideoSettings()
+  );
   const [refreshing, setRefreshing] = useState(false);
   const [userId, setUserId] = useState<string>('');
 
@@ -56,8 +70,14 @@ export default function ExercisesHubScreen() {
     try {
       const uid = await getOrCreateUserId();
       setUserId(uid);
-      const histRes = await sessionsService.getUserHistory(uid);
-      setHistory(histRes);
+      const [histRes, timingsRes, videoRes] = await Promise.all([
+        sessionsService.getUserHistory(uid).catch(() => null),
+        getExerciseTimings(),
+        getSelfVideoSettings(),
+      ]);
+      if (histRes) setHistory(histRes);
+      setTimings(timingsRes);
+      setSelfVideoSettings(videoRes);
     } catch {
       // history optional for new/offline users
     } finally {
@@ -71,6 +91,8 @@ export default function ExercisesHubScreen() {
 
   useFocusEffect(
     useCallback(() => {
+      getExerciseTimings().then(setTimings).catch(() => {});
+      getSelfVideoSettings().then(setSelfVideoSettings).catch(() => {});
       if (!userId) return;
       sessionsService.getUserHistory(userId).then(setHistory).catch(() => {});
     }, [userId])
@@ -139,8 +161,17 @@ export default function ExercisesHubScreen() {
                   <View style={styles.exerciseMetaRow}>
                     <Clock size={12} color={Colors.dark.textMuted} />
                     <Text style={styles.exerciseMetaText}>
-                      {formatDuration(ex.prepSeconds)} prep · {formatDuration(ex.speakingSeconds)} speak
+                      {timings[ex.id].prepSeconds > 0
+                        ? `${formatDuration(timings[ex.id].prepSeconds)} prep`
+                        : 'No prep'}{' '}
+                      · {formatDuration(timings[ex.id].speakingSeconds)} speak
                     </Text>
+                    {supportsSelfVideo(ex.id) && selfVideoSettings[ex.id] && (
+                      <View style={styles.videoBadge}>
+                        <Video size={11} color={Colors.dark.accent} />
+                        <Text style={styles.videoBadgeText}>Video on</Text>
+                      </View>
+                    )}
                   </View>
                 </View>
                 <ChevronRight size={18} color={Colors.dark.textSecondary} />
@@ -339,6 +370,7 @@ const styles = StyleSheet.create({
   exerciseMetaRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexWrap: 'wrap',
     gap: 5,
     marginTop: 4,
   },
@@ -347,6 +379,25 @@ const styles = StyleSheet.create({
     color: Colors.dark.textMuted,
     fontSize: 11,
     fontVariant: ['tabular-nums'],
+  },
+  videoBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginLeft: 4,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 999,
+    backgroundColor: 'rgba(96, 165, 250, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(96, 165, 250, 0.28)',
+  },
+  videoBadgeText: {
+    ...Typography.labelSmall,
+    color: Colors.dark.accent,
+    fontSize: 10,
+    letterSpacing: 0.2,
+    textTransform: 'none',
   },
   recentSection: {
     marginTop: Spacing.six,

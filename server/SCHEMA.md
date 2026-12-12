@@ -22,6 +22,7 @@ erDiagram
         int id PK "Autoincrement ID"
         string exercise_type "Indexed (timed_speaking | speech_enhancer | introduction_builder | story_builder)"
         string category "Indexed (category or exercise context)"
+        string field "Indexed, nullable (subject field e.g. Technology)"
         string title "Topic title"
         text prompt "Challenge question/prompt"
         string difficulty "Beginner, Intermediate, Advanced"

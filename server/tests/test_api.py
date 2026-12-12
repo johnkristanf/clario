@@ -199,23 +199,6 @@ def test_exercise_topics_and_custom_prompt():
         cat_names = [c["name"] for c in cats_resp.json()]
         assert "Job Interview" in cat_names
 
-        custom_resp = client.post(
-            "/api/v1/topics/custom",
-            json={
-                "user_id": "test_custom_user",
-                "exercise_type": "story_builder",
-                "title": "Missed Bus Twist",
-                "prompt": "Tell the story of missing the last bus and meeting an old friend.",
-                "category": "Everyday Mishap",
-                "difficulty": "Beginner",
-            },
-        )
-        assert custom_resp.status_code == 200
-        cdata = custom_resp.json()
-        assert cdata["exercise_type"] == "story_builder"
-        assert cdata["is_active"] is False
-        assert cdata["title"] == "Missed Bus Twist"
-
 
 def test_exercise_filtered_history_and_metrics():
     from datetime import datetime, timezone
@@ -330,3 +313,36 @@ def test_exercise_filtered_history_and_metrics():
         me = metrics_enh.json()
         assert len(me["trends"]) == 1
         assert me["trends"][0]["overall_score"] == 76.0
+
+
+def test_fields_filtering_and_generation():
+    with TestClient(app) as client:
+        fields_resp = client.get("/api/v1/topics/fields")
+        assert fields_resp.status_code == 200
+        field_names = [f["name"] for f in fields_resp.json()]
+        assert "Technology" in field_names
+
+        for ex_type in ("timed_speaking", "speech_enhancer"):
+            daily_resp = client.get(
+                "/api/v1/topics/daily",
+                params={"exercise_type": ex_type, "field": "Technology"},
+            )
+            assert daily_resp.status_code == 200
+            daily = daily_resp.json()
+            assert daily["exercise_type"] == ex_type
+            assert daily["field"] == "Technology"
+
+        ai_resp = client.post(
+            "/api/v1/topics/generate",
+            json={
+                "user_id": "test_user_field",
+                "exercise_type": "speech_enhancer",
+                "preferred_category": "Non-technical friend",
+                "preferred_field": "Technology",
+                "preferred_difficulty": "Intermediate",
+            },
+        )
+        assert ai_resp.status_code == 200
+        ai_data = ai_resp.json()
+        assert ai_data["field"] == "Technology"
+        assert ai_data["category"] == "Non-technical friend"

@@ -10,10 +10,10 @@ import {
   Modal,
   Pressable,
   Alert,
-  TextInput,
+  Switch,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams, useFocusEffect } from 'expo-router';
 import {
   ArrowLeft,
   RefreshCw,
@@ -21,11 +21,12 @@ import {
   Clock,
   Eye,
   LayoutGrid,
+  SlidersHorizontal,
   X,
   ChevronRight,
   Mic,
   Sparkles,
-  PenLine,
+  Video,
 } from 'lucide-react-native';
 import {
   Colors,
@@ -35,8 +36,16 @@ import {
   MinTouchTarget,
   MaxContentWidth,
 } from '@/constants/theme';
-import { getExerciseMeta } from '@/constants/exercises';
+import { DEFAULT_FIELDS, getExerciseMeta } from '@/constants/exercises';
 import { topicsService } from '@/services/api';
+import {
+  ExerciseTiming,
+  getDefaultExerciseTimings,
+  getExerciseTimings,
+  getSelfVideoSettings,
+  setExerciseSelfVideo,
+  supportsSelfVideo,
+} from '@/services/exerciseSettings';
 import { getOrCreateUserId } from '@/services/supabase';
 import { ExerciseType, Topic, TopicCategory } from '@/types';
 import { formatCategory, formatDuration } from '@/utils/format';
@@ -49,27 +58,33 @@ export default function ExerciseWorkspaceScreen() {
   const exercise = getExerciseMeta(rawType);
   const exerciseType: ExerciseType = exercise.id;
   const isTimed = exerciseType === 'timed_speaking';
+  const isEnhancer = exerciseType === 'speech_enhancer';
+  const hasFields = isTimed || isEnhancer;
+  const canSelfVideo = supportsSelfVideo(exerciseType);
 
   const [topic, setTopic] = useState<Topic | null>(null);
   const [categories, setCategories] = useState<TopicCategory[]>([]);
+  const [fields, setFields] = useState<TopicCategory[]>(DEFAULT_FIELDS);
   const [selectedDifficulty, setSelectedDifficulty] = useState<string>('Intermediate');
   const [selectedContext, setSelectedContext] = useState<string | null>(null);
+  const [selectedField, setSelectedField] = useState<string | null>(null);
+  const [timing, setTiming] = useState<ExerciseTiming>(
+    () => getDefaultExerciseTimings()[exerciseType]
+  );
+  const [selfVideoEnabled, setSelfVideoEnabled] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [userId, setUserId] = useState<string>('');
   const [questionRevealed, setQuestionRevealed] = useState(false);
 
-  // Modals (used by Timed Speaking)
+  // Modals
   const [categoriesModalVisible, setCategoriesModalVisible] = useState(false);
+  const [enhancerFilterModalVisible, setEnhancerFilterModalVisible] = useState(false);
+  const [pendingField, setPendingField] = useState<string | null>(null);
+  const [pendingContext, setPendingContext] = useState<string | null>(null);
   const [aiModalVisible, setAiModalVisible] = useState(false);
   const [selectedFramework, setSelectedFramework] = useState<string | null>(null);
-
-  // Custom prompt input (used by Speech Enhancer, Intro Builder, Story Builder)
-  const [customMode, setCustomMode] = useState(false);
-  const [customTitle, setCustomTitle] = useState('');
-  const [customPrompt, setCustomPrompt] = useState('');
-  const [submittingCustom, setSubmittingCustom] = useState(false);
 
   const [cardLoading, setCardLoading] = useState(false);
   const [generatingAi, setGeneratingAi] = useState(false);
@@ -79,20 +94,28 @@ export default function ExerciseWorkspaceScreen() {
   const isCardLoading = cardLoading || generatingAi;
 
   const loadData = useCallback(
-    async (difficulty: string, contextCat: string | null = null) => {
+    async (
+      difficulty: string,
+      contextCat: string | null = null,
+      fieldVal: string | null = null
+    ) => {
       try {
         setLoading(true);
         setLoadError(false);
         const uid = await getOrCreateUserId();
         setUserId(uid);
 
-        const [dailyRes, catsRes] = await Promise.all([
-          topicsService.getDailyTopic(uid, difficulty, exerciseType, contextCat),
+        const [dailyRes, catsRes, fieldsRes] = await Promise.all([
+          topicsService.getDailyTopic(uid, difficulty, exerciseType, contextCat, fieldVal),
           topicsService.getCategories(exerciseType).catch(() => []),
+          hasFields ? topicsService.getFields().catch(() => DEFAULT_FIELDS) : Promise.resolve([]),
         ]);
 
         setTopic(dailyRes);
         setCategories(catsRes);
+        if (hasFields && fieldsRes.length > 0) {
+          setFields(fieldsRes);
+        }
         setQuestionRevealed(false);
       } catch (err) {
         console.error('Failed to load exercise:', err);
@@ -102,16 +125,35 @@ export default function ExerciseWorkspaceScreen() {
         setRefreshing(false);
       }
     },
-    [exerciseType]
+    [exerciseType, hasFields]
   );
 
   useEffect(() => {
-    void Promise.resolve().then(() => loadData('Intermediate', null));
+    void Promise.resolve().then(() => loadData('Intermediate', null, null));
   }, [loadData]);
+
+  useFocusEffect(
+    useCallback(() => {
+      getExerciseTimings()
+        .then((all) => setTiming(all[exerciseType]))
+        .catch(() => {});
+      if (canSelfVideo) {
+        getSelfVideoSettings()
+          .then((settings) => setSelfVideoEnabled(settings[exerciseType]))
+          .catch(() => {});
+      }
+    }, [exerciseType, canSelfVideo])
+  );
+
+  const handleToggleSelfVideo = (nextValue: boolean) => {
+    if (!canSelfVideo) return;
+    setSelfVideoEnabled(nextValue);
+    void setExerciseSelfVideo(exerciseType, nextValue);
+  };
 
   const onRefresh = () => {
     setRefreshing(true);
-    loadData(selectedDifficulty, selectedContext);
+    loadData(selectedDifficulty, selectedContext, selectedField);
   };
 
   const fetchCardTopic = async (
@@ -141,34 +183,85 @@ export default function ExerciseWorkspaceScreen() {
     setSelectedDifficulty(diff);
     setQuestionRevealed(false);
     if (!topic) {
-      loadData(diff, selectedContext);
+      loadData(diff, selectedContext, selectedField);
       return;
     }
     fetchCardTopic(
-      (uid) => topicsService.getDailyTopic(uid, diff, exerciseType, selectedContext),
+      (uid) => topicsService.getDailyTopic(uid, diff, exerciseType, selectedContext, selectedField),
       'Could Not Load Prompt'
     );
   };
 
   const handleContextSelect = (catName: string | null) => {
     setSelectedContext(catName);
-    if (customMode) return;
     fetchCardTopic(
-      (uid) => topicsService.getDailyTopic(uid, selectedDifficulty, exerciseType, catName),
+      (uid) =>
+        topicsService.getDailyTopic(
+          uid,
+          selectedDifficulty,
+          exerciseType,
+          catName,
+          selectedField
+        ),
+      'Could Not Load Prompt'
+    );
+  };
+
+  const handleFieldSelect = (fieldName: string | null) => {
+    setSelectedField(fieldName);
+    fetchCardTopic(
+      (uid) =>
+        topicsService.getDailyTopic(
+          uid,
+          selectedDifficulty,
+          exerciseType,
+          selectedContext,
+          fieldName
+        ),
+      'Could Not Load Prompt'
+    );
+  };
+
+  const openEnhancerFilterModal = () => {
+    setPendingField(selectedField);
+    setPendingContext(selectedContext);
+    setEnhancerFilterModalVisible(true);
+  };
+
+  const applyEnhancerFilters = () => {
+    setEnhancerFilterModalVisible(false);
+    const changed = pendingField !== selectedField || pendingContext !== selectedContext;
+    setSelectedField(pendingField);
+    setSelectedContext(pendingContext);
+    if (!changed) return;
+    fetchCardTopic(
+      (uid) =>
+        topicsService.getDailyTopic(
+          uid,
+          selectedDifficulty,
+          exerciseType,
+          pendingContext,
+          pendingField
+        ),
       'Could Not Load Prompt'
     );
   };
 
   const handleShuffle = () => {
-    setCustomMode(false);
     fetchCardTopic(
-      (uid) => topicsService.getDailyTopic(uid, selectedDifficulty, exerciseType, selectedContext),
+      (uid) =>
+        topicsService.getDailyTopic(
+          uid,
+          selectedDifficulty,
+          exerciseType,
+          selectedContext,
+          selectedField
+        ),
       'Could Not Shuffle Prompt'
     );
   };
 
   const handleQuickAiTopic = () => {
-    setCustomMode(false);
     if (isTimed) {
       setAiModalVisible(true);
       return;
@@ -180,7 +273,8 @@ export default function ExerciseWorkspaceScreen() {
           selectedDifficulty,
           selectedContext,
           null,
-          exerciseType
+          exerciseType,
+          selectedField
         ),
       'Could Not Generate Prompt',
       true
@@ -196,7 +290,8 @@ export default function ExerciseWorkspaceScreen() {
           selectedDifficulty,
           preferredCategory,
           selectedFramework,
-          exerciseType
+          exerciseType,
+          selectedField
         ),
       'Could Not Generate Topic',
       true
@@ -217,49 +312,25 @@ export default function ExerciseWorkspaceScreen() {
       pathname: '/session/[topicId]',
       params: {
         topicId: selectedTopic.id.toString(),
+        exerciseType,
+        selfVideo: canSelfVideo && selfVideoEnabled ? '1' : '0',
         title: selectedTopic.title,
         prompt: selectedTopic.prompt,
         category: selectedTopic.category,
         difficulty: selectedTopic.difficulty,
-        prepSeconds: (selectedTopic.prep_time_seconds || exercise.prepSeconds).toString(),
-        speakingSeconds: (selectedTopic.speaking_time_seconds || exercise.speakingSeconds).toString(),
+        prepSeconds: timing.prepSeconds.toString(),
+        speakingSeconds: timing.speakingSeconds.toString(),
         framework: selectedTopic.suggested_framework || exercise.defaultFramework,
       },
     });
   };
 
-  const handleStart = async () => {
-    if (!customMode) {
-      if (topic) launchSession(topic);
-      return;
-    }
-
-    const trimmedPrompt = customPrompt.trim();
-    if (!trimmedPrompt) {
-      Alert.alert('Prompt Required', 'Enter what you want to practice speaking about first.');
-      return;
-    }
-
-    setSubmittingCustom(true);
-    try {
-      const uid = userId || (await getOrCreateUserId());
-      if (!userId) setUserId(uid);
-      const created = await topicsService.createCustomTopic({
-        userId: uid,
-        exerciseType,
-        title: customTitle.trim() || exercise.title,
-        prompt: trimmedPrompt,
-        category: selectedContext,
-        difficulty: selectedDifficulty,
-      });
-      launchSession(created);
-    } catch (err) {
-      console.error('Failed to create custom prompt:', err);
-      Alert.alert('Could Not Start', 'Failed to save your custom prompt. Try again.');
-    } finally {
-      setSubmittingCustom(false);
-    }
+  const handleStart = () => {
+    if (topic) launchSession(topic);
   };
+
+  const activeEnhancerFilterCount =
+    (selectedField ? 1 : 0) + (selectedContext ? 1 : 0);
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
@@ -305,6 +376,34 @@ export default function ExerciseWorkspaceScreen() {
               <Text style={styles.categoriesTriggerText}>Categories</Text>
             </TouchableOpacity>
           )}
+
+          {isEnhancer && (
+            <TouchableOpacity
+              style={[
+                styles.categoriesTrigger,
+                activeEnhancerFilterCount > 0 && styles.categoriesTriggerActive,
+              ]}
+              activeOpacity={0.75}
+              onPress={openEnhancerFilterModal}
+              accessibilityRole="button"
+              accessibilityLabel="Select field and target audience"
+            >
+              <SlidersHorizontal
+                size={15}
+                color={activeEnhancerFilterCount > 0 ? Colors.dark.accent : Colors.dark.text}
+              />
+              <Text
+                style={[
+                  styles.categoriesTriggerText,
+                  activeEnhancerFilterCount > 0 && styles.categoriesTriggerTextActive,
+                ]}
+              >
+                {activeEnhancerFilterCount > 0
+                  ? `Filters (${activeEnhancerFilterCount})`
+                  : 'Filters'}
+              </Text>
+            </TouchableOpacity>
+          )}
         </View>
 
         {/* Difficulty Segment Control */}
@@ -328,8 +427,59 @@ export default function ExerciseWorkspaceScreen() {
           })}
         </View>
 
-        {/* Context Picker Chips for the 3 New Exercises */}
-        {!isTimed && categories.length > 0 && (
+        {/* Fields Pill Selector for Timed Speaking */}
+        {isTimed && fields.length > 0 && (
+          <View style={styles.contextSection}>
+            <Text style={styles.contextLabel}>Fields</Text>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.contextChipsRow}
+            >
+              <TouchableOpacity
+                style={[styles.contextChip, selectedField === null && styles.contextChipActive]}
+                activeOpacity={0.75}
+                onPress={() => handleFieldSelect(null)}
+                accessibilityRole="button"
+                accessibilityState={{ selected: selectedField === null }}
+              >
+                <Text
+                  style={[
+                    styles.contextChipText,
+                    selectedField === null && styles.contextChipTextActive,
+                  ]}
+                >
+                  Any
+                </Text>
+              </TouchableOpacity>
+              {fields.map((f) => {
+                const active = selectedField === f.name;
+                return (
+                  <TouchableOpacity
+                    key={f.name}
+                    style={[styles.contextChip, active && styles.contextChipActive]}
+                    activeOpacity={0.75}
+                    onPress={() => handleFieldSelect(f.name)}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: active }}
+                  >
+                    <Text
+                      style={[
+                        styles.contextChipText,
+                        active && styles.contextChipTextActive,
+                      ]}
+                    >
+                      {f.name}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          </View>
+        )}
+
+        {/* Context Picker Chips for Intro Builder & Story Builder */}
+        {!isTimed && !isEnhancer && categories.length > 0 && (
           <View style={styles.contextSection}>
             <Text style={styles.contextLabel}>{exercise.contextLabel}</Text>
             <ScrollView
@@ -379,19 +529,19 @@ export default function ExerciseWorkspaceScreen() {
           </View>
         )}
 
-        {loading && !refreshing && !topic && !customMode ? (
+        {loading && !refreshing && !topic ? (
           <View style={styles.loadingBox}>
             <ActivityIndicator size="large" color={Colors.dark.text} />
             <Text style={styles.loadingLabel}>Loading exercise...</Text>
           </View>
-        ) : loadError && !topic && !customMode ? (
+        ) : loadError && !topic ? (
           <View style={styles.errorCard}>
             <Text style={styles.errorTitle}>Could not load exercise</Text>
             <Text style={styles.errorBody}>Check your connection and try again.</Text>
             <TouchableOpacity
               style={styles.retryButton}
               activeOpacity={0.8}
-              onPress={() => loadData(selectedDifficulty, selectedContext)}
+              onPress={() => loadData(selectedDifficulty, selectedContext, selectedField)}
             >
               <RefreshCw size={15} color={Colors.dark.primaryInverse} />
               <Text style={styles.retryButtonText}>Retry</Text>
@@ -409,15 +559,22 @@ export default function ExerciseWorkspaceScreen() {
             ) : (
               <>
                 <View style={styles.cardMetaBar}>
-                  <View style={styles.categoryBadge}>
-                    {!customMode && topic && !topic.is_active && (
-                      <Sparkles size={12} color={exercise.accentColor} />
-                    )}
-                    <Text style={styles.categoryBadgeText} numberOfLines={1}>
-                      {customMode
-                        ? selectedContext || 'Custom Prompt'
-                        : formatCategory(topic?.category || exercise.title)}
-                    </Text>
+                  <View style={styles.categoryBadgeGroup}>
+                    <View style={styles.categoryBadge}>
+                      {topic && !topic.is_active && (
+                        <Sparkles size={12} color={exercise.accentColor} />
+                      )}
+                      <Text style={styles.categoryBadgeText} numberOfLines={1}>
+                        {formatCategory(topic?.category || exercise.title)}
+                      </Text>
+                    </View>
+                    {hasFields && topic?.field ? (
+                      <View style={styles.fieldBadge}>
+                        <Text style={styles.fieldBadgeText} numberOfLines={1}>
+                          {topic.field}
+                        </Text>
+                      </View>
+                    ) : null}
                   </View>
 
                   <View style={styles.cardActions}>
@@ -446,56 +603,16 @@ export default function ExerciseWorkspaceScreen() {
                       <Sparkles size={14} color={Colors.dark.accent} />
                       <Text style={styles.aiButtonText}>AI</Text>
                     </TouchableOpacity>
-
-                    {!isTimed && (
-                      <TouchableOpacity
-                        style={[styles.ownButton, customMode && styles.ownButtonActive]}
-                        activeOpacity={0.7}
-                        onPress={() => setCustomMode((prev) => !prev)}
-                        hitSlop={6}
-                        accessibilityRole="button"
-                        accessibilityState={{ selected: customMode }}
-                        accessibilityLabel="Write your own prompt"
-                      >
-                        <PenLine
-                          size={14}
-                          color={customMode ? Colors.dark.text : Colors.dark.textSecondary}
-                        />
-                        <Text style={[styles.ownText, customMode && styles.ownTextActive]}>
-                          Own
-                        </Text>
-                      </TouchableOpacity>
-                    )}
                   </View>
                 </View>
 
-                {customMode ? (
-                  <View style={styles.customForm}>
-                    <TextInput
-                      style={styles.customTitleInput}
-                      value={customTitle}
-                      onChangeText={setCustomTitle}
-                      placeholder={exercise.customTitlePlaceholder}
-                      placeholderTextColor={Colors.dark.textMuted}
-                      maxLength={120}
-                      returnKeyType="next"
-                    />
-                    <TextInput
-                      style={styles.customPromptInput}
-                      value={customPrompt}
-                      onChangeText={setCustomPrompt}
-                      placeholder={exercise.customPromptPlaceholder}
-                      placeholderTextColor={Colors.dark.textMuted}
-                      multiline
-                      textAlignVertical="top"
-                      maxLength={400}
-                    />
-                  </View>
-                ) : isBlind && !questionRevealed && topic ? (
+                {isBlind && !questionRevealed && topic ? (
                   <View style={styles.promptContainer}>
                     <Text style={styles.promptTitle}>Spontaneous Speaking</Text>
                     <Text style={styles.promptBody}>
-                      Topic reveals when your {topic.prep_time_seconds || 30}s preparation timer starts, so you practice thinking on your feet.
+                      {timing.prepSeconds > 0
+                        ? `Topic reveals when your ${formatDuration(timing.prepSeconds)} preparation timer starts, so you practice thinking on your feet.`
+                        : 'Topic reveals as soon as your speaking timer starts, so you practice thinking on your feet.'}
                     </Text>
                     <TouchableOpacity
                       style={styles.previewButton}
@@ -524,33 +641,69 @@ export default function ExerciseWorkspaceScreen() {
                   <View style={styles.specItem}>
                     <Clock size={14} color={Colors.dark.textSecondary} />
                     <Text style={styles.specText}>
-                      {formatDuration(topic?.prep_time_seconds || exercise.prepSeconds)} prep
+                      {timing.prepSeconds > 0 ? `${formatDuration(timing.prepSeconds)} prep` : 'No prep'}
                     </Text>
                   </View>
                   <View style={styles.specDot} />
                   <View style={styles.specItem}>
                     <Mic size={14} color={Colors.dark.textSecondary} />
                     <Text style={styles.specText}>
-                      {formatDuration(topic?.speaking_time_seconds || exercise.speakingSeconds)} speak
+                      {formatDuration(timing.speakingSeconds)} speak
                     </Text>
                   </View>
                 </View>
 
+                {canSelfVideo && (
+                  <Pressable
+                    style={styles.videoToggleRow}
+                    onPress={() => handleToggleSelfVideo(!selfVideoEnabled)}
+                    accessibilityRole="switch"
+                    accessibilityState={{ checked: selfVideoEnabled }}
+                    accessibilityLabel="Self-video recording"
+                  >
+                    <View style={styles.videoToggleLeft}>
+                      <View
+                        style={[
+                          styles.videoToggleIcon,
+                          selfVideoEnabled && styles.videoToggleIconActive,
+                        ]}
+                      >
+                        <Video
+                          size={16}
+                          color={selfVideoEnabled ? Colors.dark.accent : Colors.dark.textSecondary}
+                        />
+                      </View>
+                      <View style={styles.videoToggleTextWrap}>
+                        <Text style={styles.videoToggleLabel}>Self-video recording</Text>
+                        <Text style={styles.videoToggleSub}>
+                          {selfVideoEnabled
+                            ? 'Front-camera mirror & local replay on'
+                            : 'Off · audio-only practice'}
+                        </Text>
+                      </View>
+                    </View>
+                    <Switch
+                      value={selfVideoEnabled}
+                      onValueChange={handleToggleSelfVideo}
+                      trackColor={{
+                        false: Colors.dark.surfaceHighlight,
+                        true: 'rgba(96, 165, 250, 0.45)',
+                      }}
+                      thumbColor={
+                        selfVideoEnabled ? Colors.dark.accent : Colors.dark.textSecondary
+                      }
+                    />
+                  </Pressable>
+                )}
+
                 <TouchableOpacity
-                  style={[styles.startBtn, submittingCustom && styles.startBtnDisabled]}
+                  style={styles.startBtn}
                   activeOpacity={0.85}
                   onPress={handleStart}
-                  disabled={submittingCustom}
                   accessibilityRole="button"
                 >
-                  {submittingCustom ? (
-                    <ActivityIndicator size="small" color={Colors.dark.primaryInverse} />
-                  ) : (
-                    <>
-                      <Text style={styles.startBtnText}>Start Exercise</Text>
-                      <ArrowRight size={18} color={Colors.dark.primaryInverse} />
-                    </>
-                  )}
+                  <Text style={styles.startBtnText}>Start Exercise</Text>
+                  <ArrowRight size={18} color={Colors.dark.primaryInverse} />
                 </TouchableOpacity>
               </>
             )}
@@ -617,6 +770,151 @@ export default function ExerciseWorkspaceScreen() {
                 ))
               )}
             </ScrollView>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      {/* Speech Enhancer Filters Modal (Fields + Target Audience) */}
+      <Modal
+        visible={enhancerFilterModalVisible}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setEnhancerFilterModalVisible(false)}
+      >
+        <Pressable
+          style={styles.modalBackdrop}
+          onPress={() => setEnhancerFilterModalVisible(false)}
+        >
+          <Pressable style={styles.modalSheet} onPress={() => {}}>
+            <View style={styles.modalHandle} />
+            <View style={styles.modalHeader}>
+              <View style={styles.modalHeaderText}>
+                <Text style={styles.modalTitle}>Fields & Target Audience</Text>
+                <Text style={styles.modalSub}>
+                  Filter Speech Enhancer prompts by subject field and audience
+                </Text>
+              </View>
+              <TouchableOpacity
+                style={styles.modalCloseBtn}
+                onPress={() => setEnhancerFilterModalVisible(false)}
+                accessibilityRole="button"
+                accessibilityLabel="Close filters"
+              >
+                <X size={18} color={Colors.dark.text} />
+              </TouchableOpacity>
+            </View>
+            <ScrollView
+              style={styles.modalScroll}
+              contentContainerStyle={styles.filterModalContent}
+              showsVerticalScrollIndicator={false}
+            >
+              <Text style={styles.filterGroupLabel}>Fields</Text>
+              <View style={styles.filterPillWrap}>
+                <TouchableOpacity
+                  style={[styles.contextChip, pendingField === null && styles.contextChipActive]}
+                  activeOpacity={0.75}
+                  onPress={() => setPendingField(null)}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: pendingField === null }}
+                >
+                  <Text
+                    style={[
+                      styles.contextChipText,
+                      pendingField === null && styles.contextChipTextActive,
+                    ]}
+                  >
+                    Any
+                  </Text>
+                </TouchableOpacity>
+                {fields.map((f) => {
+                  const active = pendingField === f.name;
+                  return (
+                    <TouchableOpacity
+                      key={f.name}
+                      style={[styles.contextChip, active && styles.contextChipActive]}
+                      activeOpacity={0.75}
+                      onPress={() => setPendingField(f.name)}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: active }}
+                    >
+                      <Text
+                        style={[
+                          styles.contextChipText,
+                          active && styles.contextChipTextActive,
+                        ]}
+                      >
+                        {f.name}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+
+              <Text style={[styles.filterGroupLabel, styles.filterGroupSpacer]}>
+                {exercise.contextLabel}
+              </Text>
+              <View style={styles.filterPillWrap}>
+                <TouchableOpacity
+                  style={[styles.contextChip, pendingContext === null && styles.contextChipActive]}
+                  activeOpacity={0.75}
+                  onPress={() => setPendingContext(null)}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: pendingContext === null }}
+                >
+                  <Text
+                    style={[
+                      styles.contextChipText,
+                      pendingContext === null && styles.contextChipTextActive,
+                    ]}
+                  >
+                    Any
+                  </Text>
+                </TouchableOpacity>
+                {categories.map((cat) => {
+                  const active = pendingContext === cat.name;
+                  return (
+                    <TouchableOpacity
+                      key={cat.name}
+                      style={[styles.contextChip, active && styles.contextChipActive]}
+                      activeOpacity={0.75}
+                      onPress={() => setPendingContext(cat.name)}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: active }}
+                    >
+                      <Text
+                        style={[
+                          styles.contextChipText,
+                          active && styles.contextChipTextActive,
+                        ]}
+                      >
+                        {cat.name}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </ScrollView>
+            <View style={styles.filterModalFooter}>
+              <TouchableOpacity
+                style={styles.filterResetBtn}
+                activeOpacity={0.75}
+                onPress={() => {
+                  setPendingField(null);
+                  setPendingContext(null);
+                }}
+                accessibilityRole="button"
+              >
+                <Text style={styles.filterResetText}>Reset</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.filterApplyBtn}
+                activeOpacity={0.85}
+                onPress={applyEnhancerFilters}
+                accessibilityRole="button"
+              >
+                <Text style={styles.filterApplyText}>Apply Filters</Text>
+              </TouchableOpacity>
+            </View>
           </Pressable>
         </Pressable>
       </Modal>
@@ -786,6 +1084,13 @@ const styles = StyleSheet.create({
     color: Colors.dark.text,
     fontSize: 13,
   },
+  categoriesTriggerActive: {
+    borderColor: Colors.dark.accent,
+    backgroundColor: 'rgba(96, 165, 250, 0.12)',
+  },
+  categoriesTriggerTextActive: {
+    color: Colors.dark.accent,
+  },
   difficultySegment: {
     flexDirection: 'row',
     backgroundColor: Colors.dark.surface,
@@ -910,6 +1215,13 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.four,
     gap: Spacing.two,
   },
+  categoryBadgeGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+    flexShrink: 1,
+  },
   categoryBadge: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -925,6 +1237,19 @@ const styles = StyleSheet.create({
   categoryBadgeText: {
     ...Typography.labelSmall,
     color: Colors.dark.text,
+    fontSize: 11,
+  },
+  fieldBadge: {
+    backgroundColor: 'rgba(96, 165, 250, 0.12)',
+    paddingHorizontal: Spacing.two + 2,
+    paddingVertical: 6,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: 'rgba(96, 165, 250, 0.35)',
+  },
+  fieldBadgeText: {
+    ...Typography.labelSmall,
+    color: Colors.dark.accent,
     fontSize: 11,
   },
   cardActions: {
@@ -965,28 +1290,6 @@ const styles = StyleSheet.create({
     color: Colors.dark.accent,
     fontFamily: Fonts.sansSemiBold,
   },
-  ownButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    minHeight: 36,
-    paddingHorizontal: Spacing.two + 2,
-    borderRadius: 8,
-    backgroundColor: Colors.dark.surfaceElevated,
-    borderWidth: 1,
-    borderColor: Colors.dark.border,
-  },
-  ownButtonActive: {
-    borderColor: Colors.dark.accent,
-  },
-  ownText: {
-    ...Typography.bodySmall,
-    color: Colors.dark.textSecondary,
-    fontFamily: Fonts.sansSemiBold,
-  },
-  ownTextActive: {
-    color: Colors.dark.text,
-  },
   promptContainer: {
     marginBottom: Spacing.four,
   },
@@ -1022,31 +1325,6 @@ const styles = StyleSheet.create({
     ...Typography.labelLarge,
     color: Colors.dark.accent,
   },
-  customForm: {
-    gap: Spacing.three,
-    marginBottom: Spacing.four,
-  },
-  customTitleInput: {
-    backgroundColor: Colors.dark.background,
-    borderWidth: 1,
-    borderColor: Colors.dark.borderLight,
-    borderRadius: 12,
-    paddingHorizontal: Spacing.three + 2,
-    paddingVertical: Spacing.three,
-    color: Colors.dark.text,
-    ...Typography.titleSmall,
-  },
-  customPromptInput: {
-    backgroundColor: Colors.dark.background,
-    borderWidth: 1,
-    borderColor: Colors.dark.borderLight,
-    borderRadius: 12,
-    paddingHorizontal: Spacing.three + 2,
-    paddingVertical: Spacing.three,
-    minHeight: 112,
-    color: Colors.dark.text,
-    ...Typography.bodyMedium,
-  },
   specsRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1073,6 +1351,53 @@ const styles = StyleSheet.create({
     borderRadius: 1.5,
     backgroundColor: Colors.dark.textMuted,
   },
+  videoToggleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.three,
+    minHeight: MinTouchTarget,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.two + 2,
+    borderRadius: 14,
+    backgroundColor: Colors.dark.surfaceElevated,
+    borderWidth: 1,
+    borderColor: Colors.dark.border,
+    marginBottom: Spacing.four,
+  },
+  videoToggleLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.three,
+    flex: 1,
+  },
+  videoToggleIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: Colors.dark.surface,
+    borderWidth: 1,
+    borderColor: Colors.dark.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  videoToggleIconActive: {
+    backgroundColor: 'rgba(96, 165, 250, 0.14)',
+    borderColor: 'rgba(96, 165, 250, 0.35)',
+  },
+  videoToggleTextWrap: {
+    flex: 1,
+    gap: 1,
+  },
+  videoToggleLabel: {
+    ...Typography.bodyMedium,
+    fontFamily: Fonts.sansSemiBold,
+    color: Colors.dark.text,
+  },
+  videoToggleSub: {
+    ...Typography.bodySmall,
+    color: Colors.dark.textSecondary,
+  },
   startBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1081,9 +1406,6 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.dark.primary,
     minHeight: MinTouchTarget + 4,
     borderRadius: 14,
-  },
-  startBtnDisabled: {
-    opacity: 0.65,
   },
   startBtnText: {
     ...Typography.titleSmall,
@@ -1232,5 +1554,58 @@ const styles = StyleSheet.create({
     ...Typography.bodySmall,
     color: Colors.dark.textSecondary,
     marginTop: 2,
+  },
+  filterModalContent: {
+    paddingHorizontal: Spacing.five,
+    paddingTop: Spacing.four,
+    paddingBottom: Spacing.five,
+  },
+  filterGroupLabel: {
+    ...Typography.labelLarge,
+    color: Colors.dark.textSecondary,
+    fontSize: 13,
+    marginBottom: Spacing.two + 2,
+  },
+  filterGroupSpacer: {
+    marginTop: Spacing.five,
+  },
+  filterPillWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Spacing.two,
+  },
+  filterModalFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.three,
+    paddingHorizontal: Spacing.five,
+    paddingTop: Spacing.three,
+    borderTopWidth: 1,
+    borderTopColor: Colors.dark.border,
+  },
+  filterResetBtn: {
+    minHeight: MinTouchTarget,
+    paddingHorizontal: Spacing.four,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: Colors.dark.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  filterResetText: {
+    ...Typography.labelLarge,
+    color: Colors.dark.textSecondary,
+  },
+  filterApplyBtn: {
+    flex: 1,
+    minHeight: MinTouchTarget,
+    borderRadius: 12,
+    backgroundColor: Colors.dark.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  filterApplyText: {
+    ...Typography.labelLarge,
+    color: Colors.dark.primaryInverse,
   },
 });

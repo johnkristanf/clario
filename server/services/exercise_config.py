@@ -71,6 +71,15 @@ EXERCISE_META: dict[str, ExerciseMeta] = {
     },
 }
 
+EXERCISE_FIELDS: list[dict[str, str]] = [
+    {"name": "Technology", "description": "Software, AI, systems, digital tools, and engineering."},
+    {"name": "Business & Work", "description": "Leadership, strategy, startups, economics, and workplace dynamics."},
+    {"name": "Science & Health", "description": "Medicine, biology, physics, climate, and mental well-being."},
+    {"name": "Society & Culture", "description": "Cities, ethics, media, policy, history, and human behavior."},
+    {"name": "Everyday Life", "description": "Personal habits, relationships, routines, and daily decisions."},
+    {"name": "Education", "description": "Learning, teaching, skill-building, and intellectual curiosity."},
+]
+
 EXERCISE_CATEGORIES: dict[str, list[dict[str, str]]] = {
     "timed_speaking": [
         {"name": "Self-expression", "description": "Articulate personal growth, values, and core philosophies."},

@@ -13,7 +13,7 @@ export default function TabLayout() {
         <Tabs.Screen name="index" options={{ title: 'Exercises' }} />
         <Tabs.Screen name="history" options={{ title: 'Dashboard' }} />
         <Tabs.Screen name="frameworks" options={{ title: 'Framework Guide' }} />
-        <Tabs.Screen name="profile" options={{ title: 'Profile' }} />
+        <Tabs.Screen name="settings" options={{ title: 'Settings' }} />
       </Tabs>
       <AppSidebar />
     </SidebarProvider>

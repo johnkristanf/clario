@@ -6,13 +6,15 @@ export class TopicsService extends BaseApiService {
     userId?: string,
     difficulty?: TopicDifficulty | string,
     exerciseType: ExerciseType = 'timed_speaking',
-    category?: string | null
+    category?: string | null,
+    field?: string | null
   ): Promise<Topic> {
     return this.get<Topic>('/topics/daily', {
       user_id: userId,
       difficulty,
       exercise_type: exerciseType,
       category: category ?? undefined,
+      field: field ?? undefined,
     });
   }
 
@@ -28,6 +30,10 @@ export class TopicsService extends BaseApiService {
     });
   }
 
+  async getFields(): Promise<TopicCategory[]> {
+    return this.get<TopicCategory[]>('/topics/fields');
+  }
+
   async getTopicById(topicId: number): Promise<Topic> {
     return this.get<Topic>(`/topics/${topicId}`);
   }
@@ -37,32 +43,16 @@ export class TopicsService extends BaseApiService {
     preferredDifficulty?: TopicDifficulty | string,
     preferredCategory?: string | null,
     preferredFramework?: string | null,
-    exerciseType: ExerciseType = 'timed_speaking'
+    exerciseType: ExerciseType = 'timed_speaking',
+    preferredField?: string | null
   ): Promise<Topic> {
     return this.post<Topic>('/topics/generate', {
       user_id: userId,
       exercise_type: exerciseType,
       preferred_difficulty: preferredDifficulty ?? null,
       preferred_category: preferredCategory ?? null,
+      preferred_field: preferredField ?? null,
       preferred_framework: preferredFramework ?? null,
-    });
-  }
-
-  async createCustomTopic(params: {
-    userId: string;
-    exerciseType: ExerciseType;
-    title: string;
-    prompt: string;
-    category?: string | null;
-    difficulty?: TopicDifficulty | string;
-  }): Promise<Topic> {
-    return this.post<Topic>('/topics/custom', {
-      user_id: params.userId,
-      exercise_type: params.exerciseType,
-      title: params.title,
-      prompt: params.prompt,
-      category: params.category ?? null,
-      difficulty: params.difficulty ?? 'Intermediate',
     });
   }
 }

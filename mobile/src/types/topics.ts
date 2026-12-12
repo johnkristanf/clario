@@ -10,6 +10,7 @@ export interface Topic {
   id: number;
   exercise_type?: ExerciseType;
   category: string;
+  field?: string | null;
   title: string;
   prompt: string;
   difficulty: TopicDifficulty;
